@@ -137,7 +137,9 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
 .toast.ok{border-color:var(--success);color:var(--success)}
 .toast.bad{border-color:var(--danger);color:var(--danger)}
 .tpl{margin-bottom:10px}
-.tpl-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.tpl-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.tbl-wrap{padding:0;overflow-x:auto}
+.tpl-editor textarea{margin-top:4px}
 @media (max-width:880px){
   .app{flex-direction:column}
   .sidebar{position:static;width:100%;min-width:0;height:auto;flex-direction:row;
@@ -149,8 +151,57 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
   .nav-item.active{border-left:0;border-bottom-color:var(--accent)}
   .main{margin-left:0}
   .grid{grid-template-columns:repeat(2,1fr)}
+  .tbl{min-width:600px}
   .logline{grid-template-columns:1fr 1fr}
   .logline .b{display:none}
+}
+/* 手机窄屏：表格改卡片式，操作按钮始终在行内可见，不再被 overflow 裁掉 */
+@media (max-width:700px){
+  body{font-size:13px}
+  .content{padding:14px 12px 40px}
+  .topbar{height:auto;min-height:52px;flex-wrap:wrap;gap:8px;padding:8px 12px}
+  .topbar h1{font-size:14px}
+  .addr{display:none}
+  .status{margin-left:auto;font-size:11px}
+  .grid{grid-template-columns:repeat(2,1fr);gap:8px}
+  .stat{padding:10px 12px}
+  .stat-value{font-size:16px}
+  .card{padding:12px 13px}
+  .toolbar{gap:8px}
+  .toolbar > div:first-child{flex:1 1 100%}
+  .toolbar .spacer{display:none}
+  .toolbar .btn{flex:0 0 auto}
+  .form{gap:8px}
+  .form input{min-width:0;flex:1 1 100%}
+  .form .btn{flex:1 1 auto}
+  .tpl-editor .form > .muted{flex:1 1 100%}
+  .tpl-editor .form .btn{flex:1 1 40%}
+  .tbl-wrap{overflow:visible}
+  .tbl{min-width:0}
+  .tbl thead{display:none}
+  .tbl tr{display:block;margin:0 10px 10px;padding:10px 12px;
+    border:1px solid var(--border-color);border-radius:var(--radius-sm);
+    background:var(--bg-elevated)}
+  .tbl tr:hover td{background:transparent}
+  .tbl td{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border:0;white-space:normal}
+  .tbl td::before{content:attr(data-label);flex:0 0 66px;color:var(--text-muted);font-size:12px}
+  .tbl td > *{flex:1;min-width:0}
+  .tbl .nowrap,.tbl .ellipsis{white-space:normal;max-width:none;overflow:visible;
+    text-overflow:clip;word-break:break-all}
+  .tbl tr td:last-child{flex-wrap:wrap;gap:8px;border-top:1px solid var(--border-light);
+    margin-top:8px;padding-top:9px}
+  .tbl tr td:last-child::before{flex:0 0 100%}
+  .tbl tr td:last-child .btn{flex:1 1 auto;text-align:center}
+  .row-item{flex-wrap:wrap;gap:6px}
+  .row-item .spacer{display:none}
+  .row-item .btn{margin-left:auto}
+  .row-item .ellipsis{max-width:none;white-space:normal;word-break:break-all}
+  .logline{grid-template-columns:1fr;gap:2px}
+  .logline .b{display:block;white-space:normal}
+  .console{max-height:none}
+  .modal{padding:12px}
+  .modal-box{max-height:88vh}
+  .tpl-head code{word-break:break-all}
 }
 </style>
 </head>
@@ -203,7 +254,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     enroll: { label: '录入结果', endpoint: '/api/v1/updateEnrollResult' },
     addFace: { label: '自定义编号', endpoint: '/api/v1/addFace' },
     qrcode: { label: '二维码在线', endpoint: '/api/v1/qrcode_recognition' },
-    clientRecord: { label: '二维码离线', endpoint: '/api/v1/client_write_record' },
+    clientRecord: { label: '二维码离线', endpoint: '/client_write_record' },
     doorbell: { label: '门铃触发', endpoint: '/api/v1/doorbell_press' },
     userUpdate: { label: '用户信息', endpoint: '/api/v1/user/inf_photo' },
     uploadFace: { label: '人员同步', endpoint: '/api/v1/uploadFaceInfo' },
@@ -217,10 +268,10 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     ['数据记录', [['face', '识别记录'], ['stranger', '陌生人'], ['visit', '人证记录'], ['recognition', '在线比对'], ['verify', '在线验证']]],
     ['录入管理', [['enroll', '录入结果'], ['addFace', '自定义编号'], ['qrcode', '二维码在线'], ['clientRecord', '二维码离线'], ['doorbell', '门铃触发']]],
     ['设备同步', [['userUpdate', '用户信息'], ['uploadFace', '人员同步'], ['location', '位置上报'], ['passwordVerify', '密码验证'], ['webQrcode', '访客入口']]],
-    ['系统', [['console', '控制台'], ['templates', '响应模板'], ['devices', '设备与指令']]]
+    ['系统', [['console', '控制台'], ['devices', '设备与指令']]]
   ];
 
-  var PAGE_TITLE = { dashboard: '服务概览', console: '控制台', templates: '响应模板', devices: '设备与指令' };
+  var PAGE_TITLE = { dashboard: '服务概览', console: '控制台', devices: '设备与指令' };
 
   var currentTab = 'dashboard';
   var health = null;
@@ -313,7 +364,6 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     $('#pageTitle').textContent = TYPES[id] ? TYPES[id].label : (PAGE_TITLE[id] || id);
     if (id === 'dashboard') renderDashboard();
     else if (id === 'console') renderConsole();
-    else if (id === 'templates') renderTemplates();
     else if (id === 'devices') renderDevices();
     else renderRecords(id);
   }
@@ -365,7 +415,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     out.textContent = '耗时 ' + (Date.now() - t0) + ' ms\n' + pretty(r.raw);
   }
 
-  // ---------- 记录页 ----------
+  // ---------- 记录页（底部自带该端点的响应模板）----------
   function renderRecords(type) {
     var meta = TYPES[type];
     $('#content').innerHTML =
@@ -375,7 +425,17 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + '<div class="spacer"></div><span class="muted" id="recCount">-</span>'
       + '<button class="btn" id="btnRefresh">刷新</button>'
       + '<button class="btn danger" id="btnClear">清空</button></div></div>'
-      + '<div class="card" style="padding:0;overflow:hidden"><div id="recBody" class="empty">加载中…</div></div>';
+      + '<div class="card tbl-wrap"><div id="recBody" class="empty">加载中…</div></div>'
+      + '<div class="card tpl-editor">'
+      + '<div class="card-title">响应模板 <span class="muted">· 仅作用于本端点</span></div>'
+      + '<div class="muted" style="margin:6px 0 10px">上报端点 <code>' + esc(meta.endpoint) + '</code>。'
+      + '设备固件对 Result / Msg / Content 敏感，保存后立即生效；留空或点「恢复默认」即删除覆盖值。</div>'
+      + '<textarea class="mono" id="tplBody" rows="3" placeholder="留空恢复默认"></textarea>'
+      + '<div class="form" style="margin-top:10px">'
+      + '<span class="muted" id="tplState">加载中…</span>'
+      + '<button class="btn primary" id="tplSave">保存模板</button>'
+      + '<button class="btn" id="tplReset">恢复默认</button>'
+      + '</div></div>';
     $('#btnRefresh').onclick = function () { loadRecords(type); };
     $('#btnClear').onclick = async function () {
       if (!confirm('确认清空「' + meta.label + '」的全部记录？此操作不可恢复。')) return;
@@ -384,7 +444,10 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       toast(ok ? '已清空' : '清空失败', ok);
       if (ok) loadRecords(type);
     };
+    $('#tplSave').onclick = function () { saveTemplateOne(type, 'save'); };
+    $('#tplReset').onclick = function () { saveTemplateOne(type, 'reset'); };
     loadRecords(type);
+    loadTemplateOne(type);
   }
   async function loadRecords(type) {
     var box = $('#recBody');
@@ -402,10 +465,10 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + '<th style="width:130px">设备 SN</th><th>数据摘要</th><th style="width:118px">操作</th></tr></thead><tbody>';
     rows.forEach(function (o, i) {
       var summary = o.payload ? String(o.payload).replace(/\s+/g, ' ').slice(0, 160) : '';
-      html += '<tr><td class="nowrap">' + fmtTime(o.ts) + '</td>'
-        + '<td>' + (o.sn ? '<code>' + esc(o.sn) + '</code>' : '<span class="muted">-</span>') + '</td>'
-        + '<td class="mono ellipsis" title="' + esc(summary) + '">' + esc(summary) + '</td>'
-        + '<td class="nowrap"><button class="btn sm" data-act="detail" data-i="' + i + '">详情</button> '
+      html += '<tr><td class="nowrap" data-label="时间">' + fmtTime(o.ts) + '</td>'
+        + '<td data-label="设备 SN">' + (o.sn ? '<code>' + esc(o.sn) + '</code>' : '<span class="muted">-</span>') + '</td>'
+        + '<td class="mono ellipsis" data-label="数据摘要" title="' + esc(summary) + '">' + esc(summary) + '</td>'
+        + '<td class="nowrap" data-label="操作"><button class="btn sm" data-act="detail" data-i="' + i + '">详情</button> '
         + '<button class="btn sm danger" data-act="del" data-ts="' + o.ts + '">删除</button></td></tr>';
     });
     html += '</tbody></table>';
@@ -429,41 +492,33 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     if (ok) loadRecords(type);
   }
 
-  // ---------- 响应模板 ----------
-  function renderTemplates() {
-    $('#content').innerHTML =
-      '<div class="card"><div class="card-title">响应模板</div>'
-      + '<div class="muted">设备固件对 Result / Msg / Content 敏感。保存后立即生效；恢复默认会删除该端点的覆盖值。'
-      + ' body 留空即恢复默认。</div></div>'
-      + '<div id="tplList" class="muted">加载中…</div>';
-    loadTemplates();
-  }
-  async function loadTemplates() {
+  // ---------- 单端点响应模板（渲染在各记录页底部）----------
+  async function loadTemplateOne(type) {
+    var ep = TYPES[type].endpoint;
     var r = await api('GET', '/api/templates');
-    var box = $('#tplList');
+    var box = $('#tplBody');
     if (!box) return;
-    if (!r.json) { box.textContent = '加载失败：' + (r.raw || '无响应'); return; }
-    var html = '';
-    Object.keys(r.json).forEach(function (ep) {
-      html += '<div class="card tpl"><div class="tpl-head"><code>' + esc(ep) + '</code>'
-        + '<div class="spacer"></div>'
-        + '<button class="btn sm" data-act="save" data-ep="' + esc(ep) + '">保存</button>'
-        + '<button class="btn sm ghost" data-act="reset" data-ep="' + esc(ep) + '">恢复默认</button></div>'
-        + '<textarea class="mono" rows="2" data-ep="' + esc(ep) + '">' + esc(r.json[ep]) + '</textarea></div>';
-    });
-    box.innerHTML = html;
-    box.querySelectorAll('button[data-act]').forEach(function (b) {
-      b.onclick = function () { saveTemplate(b.getAttribute('data-act'), b.getAttribute('data-ep')); };
-    });
+    if (!r.json) {
+      var st = $('#tplState');
+      if (st) st.textContent = '加载失败：' + (r.raw || '无响应');
+      return;
+    }
+    box.value = r.json[ep] == null ? '' : String(r.json[ep]);
+    var state = $('#tplState');
+    if (state) state.textContent = '当前端点：' + ep;
   }
-  async function saveTemplate(act, ep) {
-    var ta = null;
-    $$('textarea[data-ep]').forEach(function (t) { if (t.getAttribute('data-ep') === ep) ta = t; });
+  async function saveTemplateOne(type, act) {
+    var ep = TYPES[type].endpoint;
+    var ta = $('#tplBody');
     var body = act === 'reset' ? '' : (ta ? ta.value : '');
+    if (act === 'save' && !body.trim()) {
+      toast('内容为空；如需恢复默认请点「恢复默认」', false);
+      return;
+    }
     var r = await api('POST', '/api/templates', { endpoint: ep, body: body });
     var ok = r.json && r.json.code === 0;
     toast(ok ? (act === 'reset' ? '已恢复默认' : '模板已保存') : '保存失败', ok);
-    if (ok) loadTemplates();
+    if (ok) loadTemplateOne(type);
   }
 
   // ---------- 设备与指令 ----------
@@ -623,7 +678,10 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       } else if (m.type === 'log') {
         appendLog(m);
       } else if (m.type === 'templateUpdated') {
-        if (currentTab === 'templates') loadTemplates();
+        if (TYPES[currentTab] && TYPES[currentTab].endpoint === m.endpoint) {
+          var tb = $('#tplBody');
+          if (tb && document.activeElement !== tb) tb.value = String(m.body || '');
+        }
       } else if (m.type === 'hello') {
         setAddr(m.ip, m.port);
       }
