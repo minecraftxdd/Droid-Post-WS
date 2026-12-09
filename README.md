@@ -1,0 +1,226 @@
+# DroidPost · 设备 Http 服务端（Android 端）
+
+把一台 Android 设备变成局域网内的 **HTTP + WebSocket 服务端**，用于人脸识别、门禁、访客终端的现场联调：接收设备上报、按可配置模板回复、通过网页查看记录与日志、向设备下发指令并等待回执。
+
+原型是 PC 上的 `http-web`（Node + Express + Socket.IO）。本项目把同样的能力搬进 Android App —— 一台手机或安卓板子即可在现场开热点完成调试，不依赖 PC，也不依赖外网。
+
+---
+
+## 一、用途
+
+| 场景 | 怎么用 |
+| --- | --- |
+| 设备出厂 / 现场调试 | 把设备的服务器地址指向手机 IP，验证上报字段、回调格式、响应分支 |
+| 无 PC 环境 | 手机开热点，设备直连 `http://<手机IP>:8080` |
+| 模拟服务端响应 | 每个上报端点可现场改 `Result / Msg / Content`，验证固件对放行、拒绝等分支的处理 |
+| 指令下行联调 | `POST /api/send/{sn}` 经 WebSocket 推给设备，同步等待回执 |
+| 接口验收与排障 | Web 管理页实时查看上报记录、请求 / 响应日志、在线设备 |
+| 签名校验验证 | 给指定 SN 配 token，强制校验 `iot_signature` |
+
+**当前定位是开发 / 联调工具，不是生产服务端**：记录存内存、使用 debug 签名、尚无正式发布包。
+
+---
+
+## 二、已实现功能
+
+### 2.1 内嵌 Web 管理界面
+
+浏览器打开 `http://<手机IP>:8080/` 即进入管理页。单文件内嵌在 APK 的 assets 中，**零外部依赖、断网可用**。
+
+| 模块 | 内容 |
+| --- | --- |
+| 服务概览 | 服务地址、在线设备、记录总数、实时订阅数、在线设备列表、指令下发 |
+| 15 个记录页 | 实时列表、详情（payload 结构化展示、换行正常渲染）、单条删除、整类清空 |
+| 响应模板 | 下放到每个记录页底部，只编辑本端点，支持保存 / 恢复默认 |
+| 控制台 | 实时请求 / 响应日志流，服务端缓存最近 200 条 |
+| 设备与指令 | 设备 token 配置、监听任务管理 |
+| 实时通道 | `WS /events` 广播，断线 3 秒重连；WS 不可用时 6 秒轮询兜底 |
+| 移动端适配 | 手机窄屏表格自动改卡片式，操作按钮始终可见；支持深浅主题切换 |
+
+### 2.2 设备上报端点（HTTP）
+
+15 个端点统一走「可选签名校验 → 记录 → 按模板回复」。默认响应为 `{"Result":0,"Msg":"ok","Content":{}}`；在线比对、自定义编号、在线验证、二维码在线、密码验证 5 个端点默认带 `Content.allow=true`，访客入口默认带 `Content.url`。
+
+| 记录类型 | 上报端点 | 页面名称 |
+| --- | --- | --- |
+| `face` | `POST /api/v1/record/face` | 识别记录 |
+| `stranger` | `POST /api/v1/stranger` | 陌生人 |
+| `visit` | `POST /api/v1/recordvisit` | 人证记录 |
+| `recognition` | `POST /api/v1/recognition` | 在线比对 |
+| `verify` | `POST /api/v1/verify_user` | 在线验证 |
+| `enroll` | `POST /api/v1/updateEnrollResult` | 录入结果 |
+| `addFace` | `POST /api/v1/addFace` | 自定义编号 |
+| `qrcode` | `POST /api/v1/qrcode_recognition` | 二维码在线 |
+| `clientRecord` | `POST /client_write_record` | 二维码离线 |
+| `doorbell` | `POST /api/v1/doorbell_press` | 门铃触发 |
+| `userUpdate` | `POST /api/v1/user/inf_photo` | 用户信息 |
+| `uploadFace` | `POST /api/v1/uploadFaceInfo` | 人员同步 |
+| `location` | `POST /api/v1/location` | 位置上报 |
+| `passwordVerify` | `POST /api/v1/verify_password` | 密码验证 |
+| `webQrcode` | `POST /web_qrcode_url` | 访客入口 |
+
+模板通过 `POST /api/templates` 修改后立即生效，并持久化在 SharedPreferences 中；重启 App 不丢失。
+
+### 2.3 设备接入协议（`WS /ws`）
+
+| 指令 | 行为 |
+| --- | --- |
+| `declare` | 以 `sn` 注册设备，返回 `declare_ack` |
+| `ping` | 刷新心跳，返回 `pong` |
+| `response` | 按 `from` 唤醒挂起的 HTTP 桥接请求 |
+| 其他 | 命中监听任务（`data.cmd`）时按配置模板自动回复 |
+
+断连自动清理连接表；90 秒无心跳主动清除。
+
+### 2.4 HTTP → WS 桥接
+
+`POST /api/send/{sn}` 把 JSON 指令下发给已连接设备并挂起等待回执：设备未连接返回 `-2`，30 秒无回执返回 `-3`，正常回执包装为 `{"code":0,"msg":"ok","data":{...}}`。
+
+### 2.5 管理接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/` | Web 管理页 |
+| GET | `/health` | 健康检查，返回 ok / ip / port / online / devices / pending / records / subscribers |
+| GET | `/api/logs` | 最近 200 条请求日志 |
+| GET / POST | `/api/templates` | 查询 / 修改响应模板（`body` 留空恢复默认） |
+| GET / POST | `/api/devices` | 查询 / 配置设备 token |
+| DELETE | `/api/devices/{sn}` | 清除指定设备的 token |
+| GET | `/api/records/{type}` | 按类型查询记录（字符串数组，每项为 JSON 文本） |
+| DELETE | `/api/records/{type}` | 清空某类记录 |
+| DELETE | `/api/records/{type}/single` | 按 `ts` 删除单条记录 |
+| POST | `/api/send/{sn}` | 下发指令并等待回执 |
+| GET / POST / DELETE | `/api/listen`、`/api/listen/{taskId}` | 监听任务管理 |
+| WS | `/events` | 管理页实时事件（record / log / templateUpdated / hello） |
+| WS | `/ws` | 设备接入协议 |
+
+### 2.6 签名校验与记录
+
+- 未配置 token 的 SN 默认放行（便于联调）；配置后必须带 `iot_sn`、`iot_timestamp`、`iot_nonce`、`iot_signature`，算法为 `sha1(sort(sn, token, ts, nonce) 拼接)`，大小写不敏感。
+- 记录按类型存内存队列，每类上限 1000 条；**杀进程即丢失**。模板与 token 为持久化数据。
+
+---
+
+## 三、技术栈
+
+| 项 | 版本 / 选型 |
+| --- | --- |
+| 语言 | Kotlin 2.1.0 |
+| 服务端 | Ktor 3.1.3（CIO + WebSockets），单进程双协议同端口 8080 |
+| 协程 | kotlinx-coroutines-android 1.10.1 |
+| 构建 | Gradle 8.7 / AGP 8.6.1 / JDK 17 |
+| SDK | `compileSdk 35` / `minSdk 26` / `targetSdk 30`（适配 Android 11） |
+| 存储 | SharedPreferences（模板、token）+ 内存队列（记录） |
+| 界面 | 原生 Activity + 内嵌单页 HTML（不引入 Compose / Room / KSP） |
+| 保活 | 前台服务（`dataSync`）+ 通知渠道 + WifiLock + 明文放行 |
+| 打包 | GitHub Actions → debug APK |
+| 版本 | `0.1.0-dev`（versionCode 1） |
+
+> 版本说明：AGP 8.7 要求 Gradle 8.9+，因此固定为 AGP 8.6.1 + Gradle 8.7 这一组官方兼容组合。`targetSdk` 压到 30 是为了不触发 Android 12+ 的前台服务启动限制、13 的通知权限与 14 的 FGS 类型强校验；后续要装 Android 14+ 机型时再调回 35。
+
+---
+
+## 四、云打包（GitHub Actions）
+
+工作流：`.github/workflows/android-build.yml`
+
+- 触发：`push main`、`v*` tag、手动 `workflow_dispatch`
+- 环境：JDK 17 + Gradle 8.7 + android-35 / build-tools 35.0.0
+- **无需配置任何 Secret 即可出包**：由 Gradle 在 runner 上自动生成 `debug.keystore`，并通过 `actions/cache` 缓存，保证多批 APK 签名一致、可覆盖安装
+- 产物：`DroidPost-dev-<run>.apk` 上传到 Actions 的 Artifacts；打 `v*` tag 时自动创建 Release 并附加 APK
+
+正式签名密钥**后置**。以后在仓库 Settings → Secrets and variables → Actions 补齐下面 4 项，同一条流水线会自动切换为 `assembleRelease` 正式签名，工程与脚本都不用改：
+
+| Secret | 值 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | jks 文件的单行 base64 |
+| `KEYSTORE_PASSWORD` | 密钥库口令 |
+| `KEY_ALIAS` | 密钥别名 |
+| `KEY_PASSWORD` | 密钥口令 |
+
+---
+
+## 五、快速开始
+
+1. 推送代码并等待构建：
+
+   ```bash
+   git push -u origin main
+   ```
+
+2. 打开仓库 Actions 页，等 `Android APK` 跑完，在 Artifacts 下载 `DroidPost-dev-*.apk`。
+3. 安装到 Android 11（或更高）设备。后续版本可直接覆盖安装（debug 签名一致）；若装过其它同名包，先卸载。
+4. 让设备与手机处于**同一网段**（推荐手机开热点，或在路由器给手机 MAC 做 DHCP 静态绑定）；路由器不能开 AP 隔离。
+5. 浏览器打开 `http://<手机IP>:8080/` 进入管理页；手机 App 首页也会显示当前 IP。
+
+验活与上报：
+
+```bash
+# 健康检查
+curl http://<手机IP>:8080/health
+
+# 上报一条识别记录
+curl -X POST http://<手机IP>:8080/api/v1/record/face -d '{"sn":"TEST001"}'
+
+# 查看记录
+curl http://<手机IP>:8080/api/records/face
+
+# 现场改响应模板（再上报一次，返回体应跟着变）
+curl -X POST http://<手机IP>:8080/api/templates \
+  -d '{"endpoint":"/api/v1/record/face","body":"{\"Result\":1,\"Msg\":\"deny\",\"Content\":{}}"}'
+```
+
+`tools/acceptance/` 下另有一个 PC 端批量验收台（Python 标准库代理 + 单页测试台），可一键跑完 15 个端点、模板热改、WS 桥接与心跳清扫，不依赖真机之外的任何库。
+
+---
+
+## 六、目录结构
+
+```
+.
+├── .github/workflows/android-build.yml   # GitHub Actions 云打包
+├── app/
+│   ├── build.gradle.kts                  # SDK 版本、签名回落、Ktor 依赖
+│   └── src/main/
+│       ├── AndroidManifest.xml           # 权限、前台服务、明文放行
+│       ├── assets/web/index.html         # 内嵌 Web 管理页（单文件）
+│       ├── java/com/yisike/droidpost/
+│       │   ├── MainActivity.kt           # 启动前台服务、显示本机 IP
+│       │   ├── core/
+│       │   │   ├── Protocol.kt           # 端点表、错误码、默认模板、签名校验
+│       │   │   ├── DeviceStore.kt        # 模板 / token 持久化、记录内存队列
+│       │   │   ├── DeviceRegistry.kt     # WS 连接表、桥接、监听任务、心跳清扫
+│       │   │   └── Events.kt             # 管理页实时广播与日志环形缓冲
+│       │   └── server/DeviceServer.kt    # 前台服务 + 全部 HTTP / WS 路由
+│       └── res/                          # 字符串、网络安全配置
+├── tools/acceptance/                     # PC 端批量验收台（可选）
+├── build.gradle.kts / settings.gradle.kts / gradle.properties
+├── .gitignore
+└── README.md
+```
+
+---
+
+## 七、当前限制与后续计划
+
+**当前限制（使用必读）**
+
+| 项 | 说明 |
+| --- | --- |
+| 记录不持久 | 内存队列，杀进程丢失；模板和 token 不受影响 |
+| debug 签名 | 正式 jks 未配置，不能上架；jks 与口令需离线备份，丢失后无法覆盖升级 |
+| `applicationId` | 发布后不可更改，当前为 `com.yisike.droidpost` |
+| 网络前提 | 设备与手机必须同网段；手机走移动数据时拿到的是运营商 NAT 地址，设备不可达 |
+| 压缩关闭 | `isMinifyEnabled = false`，避免 R8 裁掉序列化相关代码 |
+| 字段口径 | 设备接口原文尚未入库，上报字段以实际固件为准 |
+
+**后续计划**
+
+| 阶段 | 内容 |
+| --- | --- |
+| 阶段 4a | Room 落库，记录 / 设备 / 模板持久化 |
+| 阶段 4b | Compose 界面、门铃通知 |
+| 阶段 5 | 息屏 8 小时保活：WakeLock、电池优化白名单、厂商省电策略适配 |
+| 并行 | 补齐 `docs/reference/` 两份设备接口原文，定真实字段 |
+
+**本地构建**：工程刻意不带 `gradle-wrapper.jar`，用 Android Studio 打开会自动补 wrapper。本地需 **JDK 17**（本机 JDK 25 与 Gradle 8.7 不兼容）；云端构建已绕开该问题，推荐直接用 GitHub Actions 出包。
