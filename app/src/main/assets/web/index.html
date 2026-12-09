@@ -496,6 +496,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
   async function loadTemplateOne(type) {
     var ep = TYPES[type].endpoint;
     var r = await api('GET', '/api/templates');
+    if (currentTab !== type) return;
     var box = $('#tplBody');
     if (!box) return;
     if (!r.json) {
