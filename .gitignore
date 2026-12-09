@@ -1,0 +1,32 @@
+# ===== 签名密钥：绝不进仓库（交接文档 10.2）=====
+*.jks
+*.keystore
+keystore.properties
+local.properties
+release.jks.b64
+
+# ===== Android / Gradle =====
+.gradle/
+build/
+**/build/
+.kotlin/
+dist/
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+captures/
+
+# ===== 构建产物 =====
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# ===== 系统 =====
+.DS_Store
+Thumbs.db
+
+# ===== WorkBuddy 本地工作数据（含会话/记忆日志，不进仓库）=====
+.workbuddy/

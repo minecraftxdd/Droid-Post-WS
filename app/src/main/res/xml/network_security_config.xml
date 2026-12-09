@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设备固件只支持 http:// 与 ws://，Android 9+ 默认禁明文，必须显式放行。
+     正式版可收窄为内网段（文档 5.1），阶段 0 先全局放开便于联调。 -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true"/>
+</network-security-config>
