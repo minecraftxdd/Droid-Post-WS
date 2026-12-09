@@ -28,5 +28,9 @@ captures/
 .DS_Store
 Thumbs.db
 
+# ===== Python 工具缓存 =====
+__pycache__/
+*.pyc
+
 # ===== WorkBuddy 本地工作数据（含会话/记忆日志，不进仓库）=====
 .workbuddy/

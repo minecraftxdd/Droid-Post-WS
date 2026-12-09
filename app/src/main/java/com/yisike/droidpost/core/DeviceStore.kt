@@ -69,4 +69,25 @@ class DeviceStore(context: Context) {
     }
 
     fun recordCount(): Int = recordQueues.values.sumOf { it.size }
+
+    /** 清空某类记录（对齐 http-web 的 DELETE /api/records/:type） */
+    fun clearRecords(type: String) {
+        recordQueues[type]?.let { q -> synchronized(q) { q.clear() } }
+    }
+
+    /** 按时间戳删除单条（对齐 http-web 的 DELETE /api/records/:type/single） */
+    fun removeRecord(type: String, ts: Long): Boolean {
+        val q = recordQueues[type] ?: return false
+        var removed = false
+        synchronized(q) {
+            val keep = ArrayDeque<String>()
+            q.forEach { entry ->
+                if (!removed && JSONObject(entry).optLong("ts") == ts) removed = true
+                else keep.addLast(entry)
+            }
+            q.clear()
+            q.addAll(keep)
+        }
+        return removed
+    }
 }

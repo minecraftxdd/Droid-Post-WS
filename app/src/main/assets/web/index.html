@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设备Http服务端 · Droid-Post</title>
+<style>
+:root{
+  --bg-app:#0f1117;--bg-sidebar:#161822;--bg-main:#0f1117;--bg-card:#1a1d2e;
+  --bg-card-hover:#222539;--bg-input:#12141f;--bg-elevated:#1e2133;
+  --border-color:#2a2d3e;--border-light:#232636;
+  --text-primary:#e4e6f0;--text-secondary:#8b8fa3;--text-muted:#5c6078;--text-bright:#fff;
+  --accent:#6c5ce7;--accent-hover:#7d6ff0;--accent-glow:rgba(108,92,231,.15);
+  --success:#00b894;--warning:#fdcb6e;--danger:#e17055;--danger-hover:#d63031;--info:#74b9ff;
+  --radius-sm:6px;--radius-md:10px;--radius-lg:14px;
+  --shadow-md:0 4px 16px rgba(0,0,0,.4);
+  --sidebar-width:260px;--transition:.2s ease;
+}
+[data-theme="light"]{
+  --bg-app:#f0f2f5;--bg-sidebar:#fff;--bg-main:#f0f2f5;--bg-card:#fff;
+  --bg-card-hover:#f7f8fa;--bg-input:#f5f6f8;--bg-elevated:#f7f8fa;
+  --border-color:#e2e5ea;--border-light:#eceef2;
+  --text-primary:#1a1d2e;--text-secondary:#5a5f72;--text-muted:#8b8fa3;--text-bright:#0f1117;
+  --accent:#6c5ce7;--accent-hover:#5a4bd6;--accent-glow:rgba(108,92,231,.1);
+  --success:#00a884;--warning:#e0b420;--danger:#d9534f;--danger-hover:#c9302c;--info:#3498db;
+  --shadow-md:0 4px 16px rgba(0,0,0,.08);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+  background:var(--bg-app);color:var(--text-primary);font-size:14px;line-height:1.5}
+.app{display:flex;min-height:100vh}
+.sidebar{width:var(--sidebar-width);min-width:var(--sidebar-width);background:var(--bg-sidebar);
+  border-right:1px solid var(--border-color);display:flex;flex-direction:column;
+  position:fixed;top:0;bottom:0;left:0;overflow-y:auto;z-index:20}
+.sidebar-header{padding:18px;border-bottom:1px solid var(--border-color)}
+.logo{display:flex;gap:10px;align-items:center}
+.logo .mark{width:28px;height:28px;border-radius:8px;background:var(--accent);display:grid;
+  place-items:center;color:#fff;font-weight:700;font-size:13px}
+.logo b{color:var(--text-bright);font-size:14px;display:block}
+.logo small{color:var(--text-muted);font-size:11px}
+.sidebar-nav{padding:8px 0 16px;flex:1}
+.nav-group{padding:14px 18px 6px;color:var(--text-muted);font-size:11px;letter-spacing:1px}
+.nav-item{display:flex;align-items:center;gap:8px;width:100%;padding:8px 18px;background:none;
+  border:0;border-left:3px solid transparent;color:var(--text-secondary);text-align:left;
+  cursor:pointer;font-size:13px;font-family:inherit;transition:var(--transition)}
+.nav-item:hover{background:var(--bg-card);color:var(--text-primary)}
+.nav-item.active{background:var(--accent-glow);color:var(--accent);border-left-color:var(--accent);font-weight:600}
+.nav-item .badge{margin-left:auto;background:var(--bg-elevated);color:var(--text-muted);
+  border-radius:10px;padding:1px 7px;font-size:11px;min-width:20px;text-align:center}
+.nav-item.active .badge{background:var(--accent);color:#fff}
+.sidebar-footer{padding:12px 18px;border-top:1px solid var(--border-color);
+  font-size:11px;color:var(--text-muted);line-height:1.7}
+.main{margin-left:var(--sidebar-width);flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{height:56px;display:flex;align-items:center;gap:14px;padding:0 22px;
+  background:var(--bg-sidebar);border-bottom:1px solid var(--border-color);
+  position:sticky;top:0;z-index:10}
+.topbar h1{font-size:15px;font-weight:600}
+.addr{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted)}
+.status{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text-secondary)}
+.status .light{width:8px;height:8px;border-radius:50%;background:var(--danger);transition:var(--transition)}
+.status.on .light{background:var(--success);box-shadow:0 0 8px var(--success)}
+.content{padding:20px 22px 48px}
+.card{background:var(--bg-card);border:1px solid var(--border-color);
+  border-radius:var(--radius-md);padding:16px 18px;margin-bottom:14px}
+.card-title{font-size:14px;font-weight:600;color:var(--text-bright);margin-bottom:4px}
+.muted{color:var(--text-muted);font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+code{font-family:ui-monospace,Consolas,monospace;background:var(--bg-input);
+  border:1px solid var(--border-color);border-radius:4px;padding:1px 5px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.stat{background:var(--bg-card);border:1px solid var(--border-color);
+  border-radius:var(--radius-md);padding:14px 16px}
+.stat-label{font-size:11px;color:var(--text-muted);letter-spacing:.4px}
+.stat-value{font-size:19px;font-weight:600;margin-top:6px;color:var(--text-bright);word-break:break-all}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.spacer{flex:1}
+.btn{background:var(--bg-elevated);border:1px solid var(--border-color);color:var(--text-primary);
+  border-radius:var(--radius-sm);padding:8px 14px;font-size:13px;cursor:pointer;
+  font-family:inherit;transition:var(--transition)}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--accent-hover);color:#fff}
+.btn.danger{color:var(--danger)}
+.btn.danger:hover{background:rgba(225,112,85,.12);border-color:var(--danger);color:var(--danger)}
+.btn.ghost{background:transparent}
+.btn.sm{padding:4px 9px;font-size:12px}
+.form{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input,textarea{background:var(--bg-input);border:1px solid var(--border-color);
+  border-radius:var(--radius-sm);color:var(--text-primary);padding:8px 10px;
+  font-size:13px;font-family:inherit;outline:none;transition:var(--transition)}
+input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow)}
+.form input{flex:1;min-width:150px}
+textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;padding:10px 14px;background:var(--bg-elevated);
+  color:var(--text-secondary);font-size:12px;font-weight:600;
+  border-bottom:1px solid var(--border-color)}
+.tbl td{padding:9px 14px;border-bottom:1px solid var(--border-light)}
+.tbl tr:hover td{background:var(--bg-card-hover)}
+.nowrap{white-space:nowrap}
+.ellipsis{max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{padding:30px;text-align:center;color:var(--text-muted);font-size:13px}
+.chip{display:inline-block;background:var(--bg-elevated);border:1px solid var(--border-color);
+  border-radius:999px;padding:3px 10px;font-size:12px;margin:0 6px 6px 0;
+  font-family:ui-monospace,Consolas,monospace}
+.row-item{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border-light)}
+.code{background:var(--bg-input);border:1px solid var(--border-color);border-radius:var(--radius-sm);
+  padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;
+  white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto;color:var(--text-secondary)}
+.console{padding:0;max-height:calc(100vh - 250px);overflow:auto;
+  font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.logline{display:grid;grid-template-columns:150px 66px 58px 210px 1fr;gap:8px;
+  padding:6px 12px;border-bottom:1px solid var(--border-light);align-items:baseline}
+.logline .t{color:var(--text-muted)}
+.logline .d{font-weight:600}
+.logline.req .d{color:var(--info)}
+.logline.res .d{color:var(--success)}
+.logline.rec .d{color:var(--accent)}
+.logline .m{color:var(--text-secondary)}
+.logline .p{color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logline .b{color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.switch{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);cursor:pointer}
+.hidden{display:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;place-items:center;z-index:50;padding:24px}
+.modal.show{display:grid}
+.modal-box{background:var(--bg-card);border:1px solid var(--border-color);border-radius:var(--radius-lg);
+  max-width:760px;width:100%;max-height:80vh;display:flex;flex-direction:column;box-shadow:var(--shadow-md)}
+.modal-head{display:flex;align-items:center;padding:13px 18px;border-bottom:1px solid var(--border-color)}
+.modal-head h3{font-size:14px;flex:1}
+.modal-body{padding:16px 18px;overflow:auto;font-family:ui-monospace,Consolas,monospace;
+  font-size:12px;white-space:pre-wrap;word-break:break-all;color:var(--text-secondary)}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(16px);
+  background:var(--bg-elevated);border:1px solid var(--border-color);color:var(--text-primary);
+  padding:10px 18px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;
+  transition:.25s;z-index:60}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.ok{border-color:var(--success);color:var(--success)}
+.toast.bad{border-color:var(--danger);color:var(--danger)}
+.tpl{margin-bottom:10px}
+.tpl-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+@media (max-width:880px){
+  .app{flex-direction:column}
+  .sidebar{position:static;width:100%;min-width:0;height:auto;flex-direction:row;
+    border-right:0;border-bottom:1px solid var(--border-color);overflow-x:auto}
+  .sidebar-header,.sidebar-footer{display:none}
+  .sidebar-nav{display:flex;padding:6px;flex:none}
+  .nav-group{display:none}
+  .nav-item{white-space:nowrap;border-left:0;border-bottom:3px solid transparent;padding:8px 12px}
+  .nav-item.active{border-left:0;border-bottom-color:var(--accent)}
+  .main{margin-left:0}
+  .grid{grid-template-columns:repeat(2,1fr)}
+  .logline{grid-template-columns:1fr 1fr}
+  .logline .b{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <div class="logo">
+        <div class="mark">D</div>
+        <div><b>设备Http服务端</b><small>Droid-Post · 8080</small></div>
+      </div>
+    </div>
+    <nav class="sidebar-nav" id="nav"></nav>
+    <div class="sidebar-footer">
+      设备上报 → HTTP 记录<br>
+      指令下行 → WebSocket 桥接
+    </div>
+  </aside>
+  <div class="main">
+    <div class="topbar">
+      <h1 id="pageTitle">服务概览</h1>
+      <span class="addr" id="addr">http://-:8080</span>
+      <div class="status" id="liveStatus"><span class="light"></span><span>连接中…</span></div>
+      <button class="btn ghost" id="themeBtn">切换主题</button>
+    </div>
+    <div class="content" id="content"></div>
+  </div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="modalTitle">详情</h3><button class="btn sm" id="modalClose">关闭</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+
+  var TYPES = {
+    face: { label: '识别记录', endpoint: '/api/v1/record/face' },
+    stranger: { label: '陌生人', endpoint: '/api/v1/stranger' },
+    visit: { label: '人证记录', endpoint: '/api/v1/recordvisit' },
+    recognition: { label: '在线比对', endpoint: '/api/v1/recognition' },
+    verify: { label: '在线验证', endpoint: '/api/v1/verify_user' },
+    enroll: { label: '录入结果', endpoint: '/api/v1/updateEnrollResult' },
+    addFace: { label: '自定义编号', endpoint: '/api/v1/addFace' },
+    qrcode: { label: '二维码在线', endpoint: '/api/v1/qrcode_recognition' },
+    clientRecord: { label: '二维码离线', endpoint: '/api/v1/client_write_record' },
+    doorbell: { label: '门铃触发', endpoint: '/api/v1/doorbell_press' },
+    userUpdate: { label: '用户信息', endpoint: '/api/v1/user/inf_photo' },
+    uploadFace: { label: '人员同步', endpoint: '/api/v1/uploadFaceInfo' },
+    location: { label: '位置上报', endpoint: '/api/v1/location' },
+    passwordVerify: { label: '密码验证', endpoint: '/api/v1/verify_password' },
+    webQrcode: { label: '访客入口', endpoint: '/web_qrcode_url' }
+  };
+
+  var NAV = [
+    ['概览', [['dashboard', '服务概览']]],
+    ['数据记录', [['face', '识别记录'], ['stranger', '陌生人'], ['visit', '人证记录'], ['recognition', '在线比对'], ['verify', '在线验证']]],
+    ['录入管理', [['enroll', '录入结果'], ['addFace', '自定义编号'], ['qrcode', '二维码在线'], ['clientRecord', '二维码离线'], ['doorbell', '门铃触发']]],
+    ['设备同步', [['userUpdate', '用户信息'], ['uploadFace', '人员同步'], ['location', '位置上报'], ['passwordVerify', '密码验证'], ['webQrcode', '访客入口']]],
+    ['系统', [['console', '控制台'], ['templates', '响应模板'], ['devices', '设备与指令']]]
+  ];
+
+  var PAGE_TITLE = { dashboard: '服务概览', console: '控制台', templates: '响应模板', devices: '设备与指令' };
+
+  var currentTab = 'dashboard';
+  var health = null;
+  var logLines = [];
+  var ws = null;
+  var counts = {};
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtTime(ts) {
+    if (!ts) return '-';
+    try { return new Date(ts).toLocaleString('zh-CN', { hour12: false }); }
+    catch (e) { return String(ts); }
+  }
+  function pretty(v) {
+    try { return JSON.stringify(typeof v === 'string' ? JSON.parse(v) : v, null, 2); }
+    catch (e) { return String(v); }
+  }
+
+  async function api(method, path, body) {
+    var opt = { method: method, headers: { 'Content-Type': 'application/json' } };
+    if (body !== undefined) opt.body = typeof body === 'string' ? body : JSON.stringify(body);
+    try {
+      var res = await fetch(path, opt);
+      var text = await res.text();
+      var json = null;
+      try { json = JSON.parse(text); } catch (e) {}
+      return { status: res.status, raw: text, json: json };
+    } catch (e) {
+      return { status: 0, raw: String(e.message || e), json: null };
+    }
+  }
+
+  var toastTimer = null;
+  function toast(msg, ok) {
+    var el = $('#toast');
+    el.textContent = msg;
+    el.className = 'toast show ' + (ok ? 'ok' : 'bad');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = 'toast'; }, 2400);
+  }
+  function showModal(title, text) {
+    $('#modalTitle').textContent = title;
+    $('#modalBody').textContent = text;
+    $('#modal').classList.add('show');
+  }
+  $('#modalClose').onclick = function () { $('#modal').classList.remove('show'); };
+  $('#modal').onclick = function (e) { if (e.target.id === 'modal') this.classList.remove('show'); };
+
+  function setAddr(ip, port) {
+    var el = $('#addr');
+    if (el && ip) el.textContent = 'http://' + ip + ':' + port;
+  }
+  function setLive(on) {
+    var el = $('#liveStatus');
+    if (!el) return;
+    el.className = 'status' + (on ? ' on' : '');
+    el.lastElementChild.textContent = on ? '实时已连接' : '实时断开，重连中…';
+  }
+
+  function renderNav() {
+    var html = '';
+    NAV.forEach(function (g) {
+      html += '<div class="nav-group">' + g[0] + '</div>';
+      g[1].forEach(function (it) {
+        var isRec = !!TYPES[it[0]];
+        html += '<button class="nav-item" data-tab="' + it[0] + '"><span>' + it[1] + '</span>'
+          + (isRec ? '<span class="badge">0</span>' : '') + '</button>';
+      });
+    });
+    $('#nav').innerHTML = html;
+    $$('.nav-item').forEach(function (b) {
+      b.onclick = function () { switchTab(b.getAttribute('data-tab')); };
+    });
+  }
+  function setNavBadge(type, n) {
+    counts[type] = n;
+    var el = document.querySelector('.nav-item[data-tab="' + type + '"] .badge');
+    if (el) el.textContent = n;
+  }
+
+  function switchTab(id) {
+    currentTab = id;
+    $$('.nav-item').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === id);
+    });
+    $('#pageTitle').textContent = TYPES[id] ? TYPES[id].label : (PAGE_TITLE[id] || id);
+    if (id === 'dashboard') renderDashboard();
+    else if (id === 'console') renderConsole();
+    else if (id === 'templates') renderTemplates();
+    else if (id === 'devices') renderDevices();
+    else renderRecords(id);
+  }
+
+  // ---------- 服务概览 ----------
+  function renderDashboard() {
+    $('#content').innerHTML =
+      '<div class="grid">'
+      + '<div class="stat"><div class="stat-label">服务地址</div><div class="stat-value mono" id="stAddr">-</div></div>'
+      + '<div class="stat"><div class="stat-label">在线设备</div><div class="stat-value" id="stOnline">-</div></div>'
+      + '<div class="stat"><div class="stat-label">记录总数</div><div class="stat-value" id="stRecords">-</div></div>'
+      + '<div class="stat"><div class="stat-label">实时订阅</div><div class="stat-value" id="stSubs">-</div></div>'
+      + '</div>'
+      + '<div class="card"><div class="card-title">在线设备</div><div id="onlineDevices" class="muted">-</div></div>'
+      + '<div class="card">'
+      + '<div class="card-title">指令下发 <span class="muted">HTTP → WS 桥接</span></div>'
+      + '<div class="muted" style="margin:6px 0 12px">向已连接设备下发 JSON 指令并等待回执：未连接返回 -2，30s 无回执返回 -3。</div>'
+      + '<div class="form">'
+      + '<input id="sendSn" placeholder="设备 SN，如 TEST001">'
+      + '<input id="sendBody" class="mono" placeholder=\'{"cmd":"setVolume","volume":5}\'>'
+      + '<button class="btn primary" id="sendBtn">发送</button>'
+      + '</div><pre id="sendOut" class="code hidden" style="margin-top:12px"></pre></div>';
+    $('#sendBtn').onclick = doSend;
+    if (health) paintDashboard(health);
+  }
+  function paintDashboard(h) {
+    var a = $('#stAddr'); if (a) a.textContent = 'http://' + h.ip + ':' + h.port;
+    var o = $('#stOnline'); if (o) o.textContent = h.online;
+    var r = $('#stRecords'); if (r) r.textContent = h.records;
+    var s = $('#stSubs'); if (s) s.textContent = (h.subscribers == null ? '-' : h.subscribers);
+    var box = $('#onlineDevices');
+    if (box) {
+      var devs = String(h.devices || '').split(',').filter(Boolean);
+      box.innerHTML = devs.length
+        ? devs.map(function (sn) { return '<span class="chip">' + esc(sn) + '</span>'; }).join('')
+        : '<span class="muted">暂无设备连接</span>';
+    }
+  }
+  async function doSend() {
+    var sn = $('#sendSn').value.trim();
+    var body = $('#sendBody').value.trim() || '{}';
+    var out = $('#sendOut');
+    out.classList.remove('hidden');
+    if (!sn) { out.textContent = '请填写设备 SN'; return; }
+    try { JSON.parse(body); } catch (e) { out.textContent = '指令不是合法 JSON：' + e.message; return; }
+    out.textContent = '发送中…';
+    var t0 = Date.now();
+    var r = await api('POST', '/api/send/' + encodeURIComponent(sn), body);
+    out.textContent = '耗时 ' + (Date.now() - t0) + ' ms\n' + pretty(r.raw);
+  }
+
+  // ---------- 记录页 ----------
+  function renderRecords(type) {
+    var meta = TYPES[type];
+    $('#content').innerHTML =
+      '<div class="card"><div class="toolbar">'
+      + '<div><div class="card-title">' + meta.label + '</div>'
+      + '<div class="muted">上报端点 <code>' + esc(meta.endpoint) + '</code> · 类型 <code>' + type + '</code></div></div>'
+      + '<div class="spacer"></div><span class="muted" id="recCount">-</span>'
+      + '<button class="btn" id="btnRefresh">刷新</button>'
+      + '<button class="btn danger" id="btnClear">清空</button></div></div>'
+      + '<div class="card" style="padding:0;overflow:hidden"><div id="recBody" class="empty">加载中…</div></div>';
+    $('#btnRefresh').onclick = function () { loadRecords(type); };
+    $('#btnClear').onclick = async function () {
+      if (!confirm('确认清空「' + meta.label + '」的全部记录？此操作不可恢复。')) return;
+      var r = await api('DELETE', '/api/records/' + type);
+      var ok = r.json && r.json.code === 0;
+      toast(ok ? '已清空' : '清空失败', ok);
+      if (ok) loadRecords(type);
+    };
+    loadRecords(type);
+  }
+  async function loadRecords(type) {
+    var box = $('#recBody');
+    if (!box) return;
+    var r = await api('GET', '/api/records/' + type);
+    var list = (r.json && r.json.records) ? r.json.records : [];
+    var rows = list.map(function (s) {
+      try { return JSON.parse(s); } catch (e) { return { sn: '', ts: 0, payload: s }; }
+    }).reverse();
+    var cnt = $('#recCount');
+    if (cnt) cnt.textContent = rows.length + ' 条';
+    setNavBadge(type, rows.length);
+    if (!rows.length) { box.className = 'empty'; box.innerHTML = '暂无记录'; return; }
+    var html = '<table class="tbl"><thead><tr><th style="width:170px">时间</th>'
+      + '<th style="width:130px">设备 SN</th><th>数据摘要</th><th style="width:118px">操作</th></tr></thead><tbody>';
+    rows.forEach(function (o, i) {
+      var summary = o.payload ? String(o.payload).replace(/\s+/g, ' ').slice(0, 160) : '';
+      html += '<tr><td class="nowrap">' + fmtTime(o.ts) + '</td>'
+        + '<td>' + (o.sn ? '<code>' + esc(o.sn) + '</code>' : '<span class="muted">-</span>') + '</td>'
+        + '<td class="mono ellipsis" title="' + esc(summary) + '">' + esc(summary) + '</td>'
+        + '<td class="nowrap"><button class="btn sm" data-act="detail" data-i="' + i + '">详情</button> '
+        + '<button class="btn sm danger" data-act="del" data-ts="' + o.ts + '">删除</button></td></tr>';
+    });
+    html += '</tbody></table>';
+    box.className = '';
+    box.innerHTML = html;
+    box.querySelectorAll('button[data-act]').forEach(function (b) {
+      b.onclick = function () {
+        if (b.getAttribute('data-act') === 'detail') {
+          showModal('记录详情 · ' + TYPES[type].label, pretty(rows[+b.getAttribute('data-i')]));
+        } else {
+          delRecord(type, +b.getAttribute('data-ts'));
+        }
+      };
+    });
+  }
+  async function delRecord(type, ts) {
+    if (!confirm('删除这条记录？')) return;
+    var r = await api('DELETE', '/api/records/' + type + '/single', { ts: ts });
+    var ok = r.json && r.json.code === 0;
+    toast(ok ? '已删除' : '删除失败', ok);
+    if (ok) loadRecords(type);
+  }
+
+  // ---------- 响应模板 ----------
+  function renderTemplates() {
+    $('#content').innerHTML =
+      '<div class="card"><div class="card-title">响应模板</div>'
+      + '<div class="muted">设备固件对 Result / Msg / Content 敏感。保存后立即生效；恢复默认会删除该端点的覆盖值。'
+      + ' body 留空即恢复默认。</div></div>'
+      + '<div id="tplList" class="muted">加载中…</div>';
+    loadTemplates();
+  }
+  async function loadTemplates() {
+    var r = await api('GET', '/api/templates');
+    var box = $('#tplList');
+    if (!box) return;
+    if (!r.json) { box.textContent = '加载失败：' + (r.raw || '无响应'); return; }
+    var html = '';
+    Object.keys(r.json).forEach(function (ep) {
+      html += '<div class="card tpl"><div class="tpl-head"><code>' + esc(ep) + '</code>'
+        + '<div class="spacer"></div>'
+        + '<button class="btn sm" data-act="save" data-ep="' + esc(ep) + '">保存</button>'
+        + '<button class="btn sm ghost" data-act="reset" data-ep="' + esc(ep) + '">恢复默认</button></div>'
+        + '<textarea class="mono" rows="2" data-ep="' + esc(ep) + '">' + esc(r.json[ep]) + '</textarea></div>';
+    });
+    box.innerHTML = html;
+    box.querySelectorAll('button[data-act]').forEach(function (b) {
+      b.onclick = function () { saveTemplate(b.getAttribute('data-act'), b.getAttribute('data-ep')); };
+    });
+  }
+  async function saveTemplate(act, ep) {
+    var ta = null;
+    $$('textarea[data-ep]').forEach(function (t) { if (t.getAttribute('data-ep') === ep) ta = t; });
+    var body = act === 'reset' ? '' : (ta ? ta.value : '');
+    var r = await api('POST', '/api/templates', { endpoint: ep, body: body });
+    var ok = r.json && r.json.code === 0;
+    toast(ok ? (act === 'reset' ? '已恢复默认' : '模板已保存') : '保存失败', ok);
+    if (ok) loadTemplates();
+  }
+
+  // ---------- 设备与指令 ----------
+  function renderDevices() {
+    $('#content').innerHTML =
+      '<div class="card"><div class="card-title">设备 Token <span class="muted">签名校验（文档 13）</span></div>'
+      + '<div class="muted" style="margin:6px 0 12px">未配置 token 的设备放行（便于联调）；配置后该 SN 的上报必须带 '
+      + '<code>iot_timestamp</code> / <code>iot_nonce</code> / <code>iot_signature</code>。</div>'
+      + '<div class="form"><input id="tkSn" placeholder="设备 SN">'
+      + '<input id="tkToken" placeholder="token（留空则清除）">'
+      + '<button class="btn primary" id="tkSave">保存</button></div>'
+      + '<div id="tkList" style="margin-top:12px" class="muted">加载中…</div></div>'
+      + '<div class="card"><div class="card-title">监听任务 <span class="muted">命中 data.cmd 自动按模板回复</span></div>'
+      + '<div class="form" style="margin:12px 0">'
+      + '<input id="lsId" placeholder="任务 ID，如 t1">'
+      + '<input id="lsCmd" placeholder="data.cmd，如 uploadRecognitionRecord">'
+      + '<input id="lsReply" class="mono" placeholder=\'{"Result":0,"Msg":"ok","Content":{}}\'>'
+      + '<button class="btn primary" id="lsSave">新增/更新</button></div>'
+      + '<div id="lsList" class="muted">加载中…</div></div>';
+    $('#tkSave').onclick = async function () {
+      var sn = $('#tkSn').value.trim();
+      var token = $('#tkToken').value;
+      if (!sn) { toast('请填写 SN', false); return; }
+      var r = token
+        ? await api('POST', '/api/devices', { sn: sn, token: token })
+        : await api('DELETE', '/api/devices/' + encodeURIComponent(sn));
+      var ok = r.json && r.json.code === 0;
+      toast(ok ? '已保存' : '操作失败', ok);
+      if (ok) { $('#tkSn').value = ''; $('#tkToken').value = ''; loadDevices(); }
+    };
+    $('#lsSave').onclick = async function () {
+      var id = $('#lsId').value.trim();
+      var cmd = $('#lsCmd').value.trim();
+      var reply = $('#lsReply').value.trim();
+      if (!id || !cmd || !reply) { toast('三个字段都要填', false); return; }
+      var r = await api('POST', '/api/listen/' + encodeURIComponent(id), { dataCmd: cmd, reply: reply });
+      var ok = r.json && r.json.code === 0;
+      toast(ok ? '已保存' : '保存失败', ok);
+      if (ok) loadDevices();
+    };
+    loadDevices();
+  }
+  async function loadDevices() {
+    var tks = await api('GET', '/api/devices');
+    var ls = await api('GET', '/api/listen');
+    var tkBox = $('#tkList');
+    if (tkBox) {
+      var keys = tks.json ? Object.keys(tks.json) : [];
+      if (!keys.length) tkBox.innerHTML = '<span class="muted">暂无 token 配置</span>';
+      else {
+        tkBox.innerHTML = keys.map(function (sn) {
+          return '<div class="row-item"><code>' + esc(sn) + '</code>'
+            + '<span class="mono muted ellipsis" style="max-width:340px">' + esc(tks.json[sn]) + '</span>'
+            + '<div class="spacer"></div><button class="btn sm danger" data-del="' + esc(sn) + '">清除</button></div>';
+        }).join('');
+        tkBox.querySelectorAll('button[data-del]').forEach(function (b) {
+          b.onclick = async function () {
+            await api('DELETE', '/api/devices/' + encodeURIComponent(b.getAttribute('data-del')));
+            toast('已清除', true);
+            loadDevices();
+          };
+        });
+      }
+    }
+    var lsBox = $('#lsList');
+    if (lsBox) {
+      var ids = ls.json ? Object.keys(ls.json) : [];
+      if (!ids.length) lsBox.innerHTML = '<span class="muted">暂无监听任务</span>';
+      else {
+        lsBox.innerHTML = ids.map(function (id) {
+          var t = ls.json[id] || {};
+          return '<div class="row-item"><code>' + esc(id) + '</code>'
+            + '<span class="muted">data.cmd=<code>' + esc(t.dataCmd) + '</code></span>'
+            + '<span class="mono muted ellipsis" style="max-width:300px">' + esc(t.reply) + '</span>'
+            + '<div class="spacer"></div><button class="btn sm danger" data-ldel="' + esc(id) + '">删除</button></div>';
+        }).join('');
+        lsBox.querySelectorAll('button[data-ldel]').forEach(function (b) {
+          b.onclick = async function () {
+            await api('DELETE', '/api/listen/' + encodeURIComponent(b.getAttribute('data-ldel')));
+            toast('已删除', true);
+            loadDevices();
+          };
+        });
+      }
+    }
+  }
+
+  // ---------- 控制台 ----------
+  function renderConsole() {
+    $('#content').innerHTML =
+      '<div class="card"><div class="toolbar">'
+      + '<div><div class="card-title">控制台</div>'
+      + '<div class="muted">实时显示设备上报与接口调用（服务端缓存最近 200 条，断线自动补拉）。</div></div>'
+      + '<div class="spacer"></div>'
+      + '<label class="switch"><input type="checkbox" id="autoScroll" checked> 自动滚动</label>'
+      + '<button class="btn" id="btnLogClear">清屏</button></div></div>'
+      + '<div class="card console" id="consoleBox"></div>';
+    $('#btnLogClear').onclick = function () { logLines = []; paintConsole(); };
+    paintConsole();
+    if (!logLines.length) loadLogs();
+  }
+  function paintConsole() {
+    var box = $('#consoleBox');
+    if (!box) return;
+    if (!logLines.length) { box.innerHTML = '<div class="empty">暂无日志，等待设备上报…</div>'; return; }
+    box.innerHTML = logLines.map(function (l) {
+      var cls = l.dir === 'request' ? 'req' : (l.dir === 'response' ? 'res' : 'rec');
+      return '<div class="logline ' + cls + '"><span class="t">' + fmtTime(l.ts) + '</span>'
+        + '<span class="d">' + esc(l.dir || '') + '</span>'
+        + '<span class="m">' + esc(l.method || '') + '</span>'
+        + '<span class="p" title="' + esc(l.path || '') + '">' + esc(l.path || '') + '</span>'
+        + '<span class="b" title="' + esc(String(l.body || '')) + '">' + esc(String(l.body || '').slice(0, 300)) + '</span></div>';
+    }).join('');
+    var sw = $('#autoScroll');
+    if (!sw || sw.checked) box.scrollTop = box.scrollHeight;
+  }
+  function appendLog(l) {
+    logLines.push(l);
+    if (logLines.length > 300) logLines.shift();
+    if (currentTab === 'console') paintConsole();
+  }
+  async function loadLogs() {
+    var r = await api('GET', '/api/logs');
+    if (!r.json || !r.json.logs) return;
+    logLines = r.json.logs.map(function (s) {
+      try { return JSON.parse(s); } catch (e) { return { dir: 'log', body: s, ts: 0 }; }
+    });
+    if (currentTab === 'console') paintConsole();
+  }
+
+  async function refreshHealth() {
+    var r = await api('GET', '/health');
+    if (!r.json) return;
+    health = r.json;
+    setAddr(r.json.ip, r.json.port);
+    if (currentTab === 'dashboard') paintDashboard(r.json);
+  }
+
+  // ---------- 实时事件 ----------
+  function connectEvents() {
+    if (!location.host) {
+      var offline = $('#liveStatus');
+      if (offline) { offline.className = 'status'; offline.lastElementChild.textContent = '离线预览'; }
+      return;
+    }
+    var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    try { ws = new WebSocket(proto + '//' + location.host + '/events'); }
+    catch (e) { setLive(false); setTimeout(connectEvents, 3000); return; }
+    ws.onopen = function () { setLive(true); };
+    ws.onmessage = function (ev) {
+      var m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'record') {
+        appendLog({ dir: 'record', method: 'POST', path: m.recordType, body: m.payload, ts: m.ts });
+        if (currentTab === m.recordType) loadRecords(m.recordType);
+        else if (counts[m.recordType] != null) setNavBadge(m.recordType, counts[m.recordType] + 1);
+      } else if (m.type === 'log') {
+        appendLog(m);
+      } else if (m.type === 'templateUpdated') {
+        if (currentTab === 'templates') loadTemplates();
+      } else if (m.type === 'hello') {
+        setAddr(m.ip, m.port);
+      }
+    };
+    ws.onclose = function () { setLive(false); setTimeout(connectEvents, 3000); };
+    ws.onerror = function () { try { ws.close(); } catch (e) {} };
+  }
+
+  // ---------- 主题 ----------
+  try {
+    var savedTheme = localStorage.getItem('droidpost.theme');
+    if (savedTheme) document.documentElement.setAttribute('data-theme', savedTheme);
+  } catch (e) {}
+  $('#themeBtn').onclick = function () {
+    var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', cur);
+    try { localStorage.setItem('droidpost.theme', cur); } catch (e) {}
+  };
+
+  // ---------- 启动 ----------
+  renderNav();
+  switchTab('dashboard');
+  refreshHealth();
+  connectEvents();
+  setInterval(refreshHealth, 5000);
+  setInterval(function () {
+    if (ws && ws.readyState === WebSocket.OPEN) return;
+    if (currentTab === 'console') return;
+    if (TYPES[currentTab]) loadRecords(currentTab);
+    else refreshHealth();
+  }, 6000);
+})();
+</script>
+</body>
+</html>

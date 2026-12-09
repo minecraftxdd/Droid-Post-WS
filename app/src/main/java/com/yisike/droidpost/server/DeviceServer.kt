@@ -13,6 +13,7 @@ import android.os.IBinder
 import com.yisike.droidpost.core.Codes
 import com.yisike.droidpost.core.DeviceRegistry
 import com.yisike.droidpost.core.DeviceStore
+import com.yisike.droidpost.core.Events
 import com.yisike.droidpost.core.REPORT_ENDPOINTS
 import com.yisike.droidpost.core.SendResult
 import com.yisike.droidpost.core.err
@@ -41,12 +42,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.json.JSONObject
+import java.util.UUID
 
 /**
- * 阶段 2/3：单进程双协议（HTTP 与 WS 同端口 8080）。
- * HTTP：15 个设备上报端点（可配置模板 + 签名校验）+ 管理/桥接/监听任务接口
- * WS  ：declare / ping / to_device / response / 90s 心跳清扫
- * 阶段 4 再补 Room 落库、界面、通知。
+ * 阶段 2/3 + 内嵌 Web 管理界面：单进程双协议（HTTP 与 WS 同端口 8080）。
+ * HTTP：15 个设备上报端点 + 管理/桥接/监听任务接口 + 管理页静态资源
+ * WS  ：/ws 为设备协议；/events 为管理页实时事件（等价 http-web 的 Socket.IO 广播）
+ * 阶段 4 再补 Room 落库、Compose 界面、通知。
  */
 class DeviceServer : Service() {
 
@@ -86,9 +88,17 @@ class DeviceServer : Service() {
     private fun startHttpServer() {
         val s = store
         val r = registry
+        val webHtml = loadWebPage()
         server = embeddedServer(CIO, port = PORT, host = "0.0.0.0") {
-            deviceModule(s, r)
+            deviceModule(s, r, webHtml)
         }.start(wait = false)
+    }
+
+    /** 管理页由 assets 提供：零 CDN 依赖，手机热点无外网也能打开 */
+    private fun loadWebPage(): String = try {
+        assets.open("web/index.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+    } catch (e: Exception) {
+        """<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><body style="font-family:sans-serif;padding:24px"><h1>管理页资源缺失</h1><p>未找到 assets/web/index.html</p></body></html>"""
     }
 
     private fun createNotificationChannel() {
@@ -126,12 +136,13 @@ class DeviceServer : Service() {
 }
 
 /** 路由单独抽成 Application 扩展，避免多层嵌套 lambda 的隐式接收者歧义 */
-private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistry) {
+private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistry, webHtml: String) {
     install(WebSockets)
 
     routing {
+        // ---- Web 管理界面（对齐 http-web 的 GET /）----
         get("/") {
-            call.respondText("Droid-Post device server", ContentType.Text.Plain)
+            call.respondText(webHtml, ContentType.Text.Html)
         }
 
         get("/health") {
@@ -143,8 +154,14 @@ private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistr
                 .put("devices", registry.devices().joinToString(","))
                 .put("pending", registry.pendingCount())
                 .put("records", store.recordCount())
+                .put("subscribers", Events.subscriberCount())
                 .toString()
             call.respondText(body, ContentType.Application.Json)
+        }
+
+        /** 最近请求日志，管理页 WS 断线时轮询兜底 */
+        get("/api/logs") {
+            call.respondText(Events.recentLogs(), ContentType.Application.Json)
         }
 
         // ---- 阶段 2：15 个设备上报端点，统一走「签名校验 → 记录 → 模板响应」----
@@ -167,6 +184,11 @@ private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistr
             }
             val override = if (body.has("body")) body.optString("body") else null
             store.setTemplate(endpoint, override)
+            logEvent("POST", "/api/templates", "request", body.toString())
+            Events.broadcast(JSONObject()
+                .put("type", "templateUpdated")
+                .put("endpoint", endpoint)
+                .put("body", store.template(endpoint)))
             call.respondText(ok(msg = "saved"), ContentType.Application.Json)
         }
 
@@ -183,21 +205,40 @@ private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistr
             }
             val token = if (body.has("token")) body.optString("token") else null
             store.setToken(sn, token)
+            logEvent("POST", "/api/devices", "request", body.toString())
             call.respondText(ok(msg = "saved"), ContentType.Application.Json)
         }
         delete("/api/devices/{sn}") {
             val sn = call.parameters["sn"] ?: ""
             store.setToken(sn, null)
+            logEvent("DELETE", "/api/devices/$sn", "request")
             call.respondText(ok(msg = "deleted"), ContentType.Application.Json)
         }
 
-        // ---- 本机记录查询（阶段 4 迁 Room）----
+        // ---- 记录查询 / 清空 / 单条删除（对齐 http-web 的记录管理）----
         get("/api/records/{type}") {
             val type = call.parameters["type"] ?: ""
             val arr = store.records(type)
             call.respondText(
                 JSONObject().put("type", type).put("count", arr.length())
                     .put("records", arr).toString(),
+                ContentType.Application.Json
+            )
+        }
+        delete("/api/records/{type}") {
+            val type = call.parameters["type"] ?: ""
+            store.clearRecords(type)
+            logEvent("DELETE", "/api/records/$type", "request")
+            call.respondText(ok(msg = "cleared"), ContentType.Application.Json)
+        }
+        delete("/api/records/{type}/single") {
+            val type = call.parameters["type"] ?: ""
+            val body = readJson(call) ?: JSONObject()
+            val ts = body.optLong("ts", -1L)
+            val done = store.removeRecord(type, ts)
+            logEvent("DELETE", "/api/records/$type/single", "request", body.toString())
+            call.respondText(
+                if (done) ok(msg = "deleted") else err(Codes.MISSING_PARAM, "record not found"),
                 ContentType.Application.Json
             )
         }
@@ -210,6 +251,7 @@ private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistr
                 return@post
             }
             val body = readJson(call) ?: JSONObject()
+            logEvent("POST", "/api/send/$sn", "request", body.toString())
             when (val result = registry.send(sn, body)) {
                 is SendResult.Ok ->
                     call.respondText(ok(result.data), ContentType.Application.Json)
@@ -244,15 +286,36 @@ private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistr
                 return@post
             }
             registry.putTask(id, dataCmd, reply)
+            logEvent("POST", "/api/listen/$id", "request", body.toString())
             call.respondText(ok(msg = "saved"), ContentType.Application.Json)
         }
         delete("/api/listen/{taskId}") {
             val id = call.parameters["taskId"] ?: ""
+            logEvent("DELETE", "/api/listen/$id", "request")
             call.respondText(
                 if (registry.removeTask(id)) ok(msg = "deleted")
                 else err(Codes.MISSING_PARAM, "task not found"),
                 ContentType.Application.Json
             )
+        }
+
+        // ---- 管理页实时事件通道（等价 http-web 的 io.emit 广播）----
+        webSocket("/events") {
+            val id = UUID.randomUUID().toString()
+            Events.subscribe(id, this)
+            try {
+                send(Frame.Text(JSONObject()
+                    .put("type", "hello")
+                    .put("ip", localIp())
+                    .put("port", DeviceServer.PORT)
+                    .put("subscribers", Events.subscriberCount())
+                    .toString()))
+                for (frame in incoming) {
+                    // 仅保持连接，浏览器不发送业务消息
+                }
+            } finally {
+                Events.unsubscribe(id)
+            }
         }
 
         // ---- WS 协议（文档 7）----
@@ -305,7 +368,9 @@ private suspend fun handleReport(store: DeviceStore, path: String, type: String,
             token
         )
         if (!valid) {
-            call.respondText(err(Codes.MISSING_PARAM, "invalid signature"), ContentType.Application.Json)
+            val rejected = err(Codes.MISSING_PARAM, "invalid signature")
+            logEvent("POST", path, "response", rejected)
+            call.respondText(rejected, ContentType.Application.Json)
             return
         }
     }
@@ -315,8 +380,31 @@ private suspend fun handleReport(store: DeviceStore, path: String, type: String,
         ""
     }
     store.addRecord(type, sn, payload)
+
+    // 等价 http-web 的 io.emit('newXxxRecord', record)：管理页实时追加
+    Events.broadcast(JSONObject()
+        .put("type", "record")
+        .put("recordType", type)
+        .put("sn", sn ?: "")
+        .put("ts", System.currentTimeMillis())
+        .put("payload", payload))
+    logEvent("POST", path, "request", payload)
+
+    val tpl = store.template(path)
+    logEvent("POST", path, "response", tpl)
     // 门铃按钮触发推通知：阶段 4 再接
-    call.respondText(store.template(path), ContentType.Application.Json)
+    call.respondText(tpl, ContentType.Application.Json)
+}
+
+/** 等价 http-web 的 io.emit('log', entry)：请求/响应日志推给控制台页 */
+private suspend fun logEvent(method: String, path: String, dir: String, body: String = "") {
+    Events.broadcast(JSONObject()
+        .put("type", "log")
+        .put("dir", dir)
+        .put("method", method)
+        .put("path", path)
+        .put("ts", System.currentTimeMillis())
+        .put("body", body.take(500)))
 }
 
 private suspend fun readJson(call: ApplicationCall): JSONObject? = try {

@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Droid-Post · 阶段 2/3 验收台</title>
+<style>
+:root{
+  --bg:#f5f7fa; --card:#ffffff; --border:#e2e6ec; --text:#1f2328; --dim:#6b7280;
+  --accent:#2563eb; --accent-soft:#eaf1ff;
+  --ok:#15803d; --ok-bg:#e9f7ee; --bad:#b91c1c; --bad-bg:#fdecec;
+  --run:#b45309; --run-bg:#fff4e3; --code-bg:#f2f5f9;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 4px 16px rgba(16,24,40,.04);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1216; --card:#181c22; --border:#2a3038; --text:#e6e9ed; --dim:#98a2b3;
+    --accent:#60a5fa; --accent-soft:#16243a;
+    --ok:#4ade80; --ok-bg:#12291a; --bad:#f87171; --bad-bg:#2a1618;
+    --run:#fbbf24; --run-bg:#2a2110; --code-bg:#11161d;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.55}
+.wrap{max-width:1000px;margin:0 auto;padding:28px 20px 60px}
+header h1{font-size:22px;margin:0 0 4px;letter-spacing:.2px}
+header .sub{margin:0 0 20px;color:var(--dim);font-size:13px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;
+  padding:16px 18px;margin-bottom:14px;box-shadow:var(--shadow)}
+.card h2{font-size:15px;margin:0 0 10px;font-weight:600}
+.banner{border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px}
+.banner.warn{background:var(--run-bg);color:var(--run);border:1px solid var(--border)}
+.banner.info{background:var(--accent-soft);color:var(--accent);border:1px solid var(--border)}
+.hidden{display:none}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.row label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--dim)}
+input{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:7px;
+  padding:8px 10px;font-size:13px;font-family:ui-monospace,Consolas,monospace;outline:none}
+input:focus{border-color:var(--accent)}
+#ip{width:190px}#port{width:90px}#sn{width:170px}
+.btn{border:1px solid var(--border);background:var(--card);color:var(--text);
+  border-radius:7px;padding:8px 14px;font-size:13px;cursor:pointer;transition:.15s}
+.btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:hover:not(:disabled){filter:brightness(1.08);color:#fff}
+.btn.ghost{color:var(--dim)}
+.hint{margin-top:10px;font-size:12px;color:var(--dim);
+  font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+.hint.oktext{color:var(--ok)}.hint.badtext{color:var(--bad)}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.summary{margin-left:auto;font-size:13px;color:var(--dim);font-weight:600}
+.case-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.case-head h2{margin:0}
+.badge{font-size:12px;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.badge.idle{background:var(--code-bg);color:var(--dim)}
+.badge.run{background:var(--run-bg);color:var(--run)}
+.badge.pass{background:var(--ok-bg);color:var(--ok);font-weight:600}
+.badge.fail{background:var(--bad-bg);color:var(--bad);font-weight:600}
+.desc{color:var(--dim);font-size:12.5px;margin:8px 0 10px}
+.result{margin-top:10px;background:var(--code-bg);border-radius:7px;padding:10px 12px;
+  max-height:280px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.result:empty{display:none}
+.line{padding:2px 0;white-space:pre-wrap;word-break:break-all}
+.line.ok{color:var(--ok)}.line.bad{color:var(--bad)}.line.dim{color:var(--dim)}.line.info{color:var(--text)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--border);vertical-align:top}
+th{color:var(--dim);font-weight:600;white-space:nowrap}
+td:first-child{white-space:nowrap;color:var(--dim)}
+code{font-family:ui-monospace,Consolas,monospace;background:var(--code-bg);padding:1px 5px;border-radius:4px}
+.foot{color:var(--dim);font-size:12px;margin-top:18px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Droid-Post · 阶段 2/3 验收台</h1>
+    <p class="sub">HTTP 15 端点 / 模板热改 / 记录查询 / WS 桥接 / 监听任务 / 90s 心跳清扫</p>
+  </header>
+
+  <div id="banner" class="banner hidden"></div>
+
+  <section class="card">
+    <h2>连接配置</h2>
+    <div class="row">
+      <label>手机 IP<input id="ip" value="10.235.244.194" spellcheck="false"></label>
+      <label>端口<input id="port" value="8080" spellcheck="false"></label>
+      <label>模拟设备 SN<input id="sn" value="TEST001" spellcheck="false"></label>
+      <button id="btnHealth" class="btn">测试连接</button>
+    </div>
+    <div id="healthOut" class="hint">以手机 App 首页显示的 IP 为准；PC 需与手机同网段。</div>
+  </section>
+
+  <div class="toolbar">
+    <button id="btnRun" class="btn primary">一键运行 ①–④</button>
+    <button id="btnSweep" class="btn">单独跑 ⑤（约 125s）</button>
+    <button id="btnClean" class="btn">清理现场</button>
+    <button id="btnClear" class="btn ghost">清空日志</button>
+    <span id="summary" class="summary">未运行</span>
+  </div>
+
+  <section class="card case" id="c1">
+    <div class="case-head"><h2>① 15 个上报端点 + 记录查询</h2><span class="badge idle">未运行</span></div>
+    <p class="desc">逐个 POST（带 <code>iot_sn</code> 头），校验返回 Result/Msg/Content 模板；再查 <code>/api/records/face</code> 确认记录已写入。</p>
+    <button class="btn run" data-case="1">运行本项</button>
+    <div class="result"></div>
+  </section>
+
+  <section class="card case" id="c2">
+    <div class="case-head"><h2>② 响应模板热改与恢复</h2><span class="badge idle">未运行</span></div>
+    <p class="desc">给 <code>/api/v1/record/face</code> 写入自定义模板 → 再上报应跟着变 → 传空 <code>body</code> 恢复默认 → 再上报应复原。</p>
+    <button class="btn run" data-case="2">运行本项</button>
+    <div class="result"></div>
+  </section>
+
+  <section class="card case" id="c3">
+    <div class="case-head"><h2>③ WS 注册 / 心跳 / 监听任务</h2><span class="badge idle">未运行</span></div>
+    <p class="desc">declare 拿到 ack → ping/pong → 配监听任务并命中 <code>data.cmd</code> 自动回模板 → 刷新 <code>/health</code> 看连接表。</p>
+    <button class="btn run" data-case="3">运行本项</button>
+    <div class="result"></div>
+  </section>
+
+  <section class="card case" id="c4">
+    <div class="case-head"><h2>④ HTTP → WS 桥接与断连清理</h2><span class="badge idle">未运行</span></div>
+    <p class="desc">模拟设备自动回 <code>response</code>：已连接时 <code>/api/send/{sn}</code> 应返回 <code>code:0</code>；关闭 WS 后应返回 <code>code:-2</code>。</p>
+    <button class="btn run" data-case="4">运行本项</button>
+    <div class="result"></div>
+  </section>
+
+  <section class="card case" id="c5">
+    <div class="case-head"><h2>⑤ 90s 心跳清扫（耗时项，不纳入一键运行）</h2><span class="badge idle">未运行</span></div>
+    <p class="desc">建立连接后不发 ping，观察 125 秒。清扫协程每 30s 轮询一次 <code>lastSeen &gt; 90s</code>，实际清理发生在 90–120s 之间。</p>
+    <button class="btn run" data-case="5">运行本项</button>
+    <div class="result"></div>
+  </section>
+
+  <section class="card">
+    <h2>现场前提与排错</h2>
+    <table>
+      <tr><th>现象</th><th>原因 / 处理</th></tr>
+      <tr><td>代理返回 refused / timed out</td><td>手机与 PC 不同网段、路由器开了 AP 隔离、App 前台服务被杀、IP 填错（以 App 首页显示为准）</td></tr>
+      <tr><td><code>/health</code> 通但 WS 连不上</td><td>手机若走移动数据，<code>10.x</code> 是运营商 NAT，设备不可达；让设备连手机热点，或路由器给手机 MAC 做 DHCP 静态绑定</td></tr>
+      <tr><td>端点返回 <code>invalid signature</code></td><td>该 SN 配过 token 但签名头不全；联调期用 <code>DELETE /api/devices/{sn}</code> 清掉 token 即恢复放行</td></tr>
+      <tr><td>记录 count 为 0</td><td>上报没带 <code>iot_sn</code> 头，或请求被签名挡下（见上一行）</td></tr>
+      <tr><td>② 恢复默认无效</td><td>恢复要传 <code>{"endpoint":"...","body":""}</code>；测试台已按此实现</td></tr>
+      <tr><td>⑤ 到点仍在线</td><td>清扫是 30s 轮询，最坏 120s；或另有页面/设备用同一 SN 连着</td></tr>
+      <tr><td>安装报签名冲突</td><td>先卸载旧包再装；CI 缓存了 debug.keystore，同名包签名应一致</td></tr>
+    </table>
+  </section>
+
+  <div class="foot">本地工具，不参与 Android 构建 · HTTP 经 /proxy 转发，WS 浏览器直连 · 无需 push 到 GitHub</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+
+  var ENDPOINTS = [
+    ['/api/v1/record/face', 'face'],
+    ['/api/v1/stranger', 'stranger'],
+    ['/api/v1/recordvisit', 'visit'],
+    ['/api/v1/recognition', 'recognition'],
+    ['/api/v1/updateEnrollResult', 'enroll'],
+    ['/api/v1/addFace', 'addFace'],
+    ['/api/v1/verify_user', 'verify'],
+    ['/api/v1/user/inf_photo', 'userUpdate'],
+    ['/api/v1/uploadFaceInfo', 'uploadFace'],
+    ['/api/v1/verify_password', 'passwordVerify'],
+    ['/api/v1/location', 'location'],
+    ['/api/v1/doorbell_press', 'doorbell'],
+    ['/web_qrcode_url', 'webQrcode'],
+    ['/api/v1/qrcode_recognition', 'qrcode'],
+    ['/client_write_record', 'clientRecord']
+  ];
+
+  var PROXY = location.protocol === 'file:'
+    ? 'http://127.0.0.1:8765/proxy'
+    : '/proxy';
+  var PING = location.protocol === 'file:'
+    ? 'http://127.0.0.1:8765/ping'
+    : '/ping';
+  var NO_PROXY_MSG = '未检测到本地代理：请先运行 python serve.py，并打开 http://127.0.0.1:8765';
+
+  var state = { ws: null, wsSn: null, waiters: [], running: false, cancel: false };
+
+  function cfg() {
+    return {
+      host: $('#ip').value.trim(),
+      port: parseInt($('#port').value, 10) || 8080,
+      sn: $('#sn').value.trim() || 'TEST001'
+    };
+  }
+  function saveCfg() {
+    try { localStorage.setItem('droidpost.acceptance', JSON.stringify(cfg())); } catch (e) {}
+  }
+  function loadCfg() {
+    try {
+      var c = JSON.parse(localStorage.getItem('droidpost.acceptance') || '{}');
+      if (c.host) $('#ip').value = c.host;
+      if (c.port) $('#port').value = c.port;
+      if (c.sn) $('#sn').value = c.sn;
+    } catch (e) {}
+  }
+  function banner(msg, kind) {
+    var el = $('#banner');
+    el.textContent = msg || '';
+    el.className = 'banner ' + (kind || 'warn') + (msg ? '' : ' hidden');
+  }
+  function out(id, text, kind) {
+    var box = $('#' + id + ' .result');
+    var line = document.createElement('div');
+    line.className = 'line ' + (kind || 'info');
+    line.textContent = text;
+    box.appendChild(line);
+    box.scrollTop = box.scrollHeight;
+  }
+  function status(id, s) {
+    var el = $('#' + id + ' .badge');
+    var map = { pass: ['通过', 'pass'], fail: ['失败', 'fail'], run: ['运行中', 'run'], idle: ['未运行', 'idle'] };
+    el.textContent = map[s][0];
+    el.className = 'badge ' + map[s][1];
+  }
+  function clearCase(id) {
+    $('#' + id + ' .result').innerHTML = '';
+    status(id, 'idle');
+  }
+
+  async function api(method, path, body, headers, timeout) {
+    var c = cfg();
+    var payload = {
+      host: c.host, port: c.port, method: method, path: path,
+      body: (body === undefined || body === null) ? '' : (typeof body === 'string' ? body : JSON.stringify(body)),
+      headers: headers || {}, timeout: timeout || 10
+    };
+    var resp;
+    try {
+      resp = await fetch(PROXY, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) {
+      throw new Error(NO_PROXY_MSG);
+    }
+    var j;
+    try { j = await resp.json(); } catch (e) { throw new Error(NO_PROXY_MSG); }
+    if (!j || typeof j.status !== 'number') throw new Error(NO_PROXY_MSG);
+    if (j.error) throw new Error(method + ' ' + path + ' 失败：' + j.error);
+    var parsed = null;
+    try { parsed = JSON.parse(j.body); } catch (e) {}
+    return { status: j.status, raw: j.body, json: parsed, ms: j.elapsedMs };
+  }
+
+  function closeWs() {
+    if (state.ws) {
+      try { state.ws.onclose = null; state.ws.close(); } catch (e) {}
+    }
+    state.ws = null;
+    state.wsSn = null;
+    state.waiters.forEach(function (w) {
+      clearTimeout(w.timer);
+      try { w.reject(new Error('WS 已关闭')); } catch (e) {}
+    });
+    state.waiters = [];
+  }
+
+  function waitMsg(pred, ms) {
+    return new Promise(function (resolve, reject) {
+      var w = { pred: pred, resolve: resolve, reject: reject, timer: null };
+      w.timer = setTimeout(function () {
+        state.waiters = state.waiters.filter(function (x) { return x !== w; });
+        reject(new Error('等待 WS 消息超时'));
+      }, ms || 4000);
+      state.waiters.push(w);
+    });
+  }
+
+  function ensureWs() {
+    var c = cfg();
+    if (state.ws && state.ws.readyState === WebSocket.OPEN && state.wsSn === c.sn) {
+      return Promise.resolve(state.ws);
+    }
+    closeWs();
+    return new Promise(function (resolve, reject) {
+      var ws;
+      try { ws = new WebSocket('ws://' + c.host + ':' + c.port + '/ws'); }
+      catch (e) { reject(e); return; }
+      state.ws = ws;
+      state.wsSn = c.sn;
+      var timer = setTimeout(function () { reject(new Error('WS declare 超时（8s）')); }, 8000);
+      ws.onopen = function () {
+        ws.send(JSON.stringify({ cmd: 'declare', type: 'device', sn: c.sn }));
+      };
+      ws.onmessage = function (ev) {
+        var m = null;
+        try { m = JSON.parse(ev.data); } catch (e) {}
+        out('c3', '← ' + String(ev.data).slice(0, 180), 'dim');
+        if (!m) return;
+        state.waiters = state.waiters.filter(function (w) {
+          if (w.pred(m)) { clearTimeout(w.timer); w.resolve(m); return false; }
+          return true;
+        });
+        if (m.cmd === 'declare_ack' && m.code === 0) { clearTimeout(timer); resolve(ws); }
+        if (m.cmd === 'to_device') {
+          ws.send(JSON.stringify({ cmd: 'response', from: m.from, data: { code: 0, echo: 'acceptance' } }));
+          out('c4', '← to_device，已自动回 response（from=' + m.from + '）', 'dim');
+        }
+      };
+      ws.onerror = function () {
+        clearTimeout(timer);
+        reject(new Error('WS 连接失败，检查 IP / 端口 / App 是否在运行'));
+      };
+      ws.onclose = function () {
+        out('c3', 'WS 连接已关闭', 'dim');
+        if (state.ws === ws) { state.ws = null; state.wsSn = null; }
+      };
+    });
+  }
+
+  async function case1() {
+    clearCase('c1'); status('c1', 'run');
+    var c = cfg(), ok = 0;
+    for (var i = 0; i < ENDPOINTS.length; i++) {
+      var p = ENDPOINTS[i][0], t = ENDPOINTS[i][1];
+      try {
+        var r = await api('POST', p, { sn: c.sn, from: 'acceptance' }, { iot_sn: c.sn }, 10);
+        var good = r.status === 200 && r.json && Object.prototype.hasOwnProperty.call(r.json, 'Result');
+        out('c1', (good ? '✓ ' : '✗ ') + p + ' [' + t + '] → ' + r.raw.slice(0, 110), good ? 'ok' : 'bad');
+        if (good) ok++;
+      } catch (e) { out('c1', '✗ ' + p + ' → ' + e.message, 'bad'); }
+    }
+    var count = -1;
+    try {
+      var rec = await api('GET', '/api/records/face');
+      count = (rec.json && typeof rec.json.count === 'number') ? rec.json.count : -1;
+      out('c1', '记录查询 /api/records/face → count=' + count, count > 0 ? 'ok' : 'bad');
+    } catch (e) { out('c1', '✗ 记录查询失败：' + e.message, 'bad'); }
+    var pass = ok === ENDPOINTS.length && count > 0;
+    out('c1', pass ? '结论：15/15 端点通过，记录已写入' : '结论：端点 ' + ok + '/15，记录 count=' + count, pass ? 'ok' : 'bad');
+    status('c1', pass ? 'pass' : 'fail');
+    return pass;
+  }
+
+  async function case2() {
+    clearCase('c2'); status('c2', 'run');
+    var p = '/api/v1/record/face', c = cfg();
+    var custom = '{"Result":1,"Msg":"acceptance-test","Content":{}}';
+    var changed = false, restored = false;
+    try {
+      await api('POST', '/api/templates', { endpoint: p, body: custom });
+      var a = await api('POST', p, { sn: c.sn }, { iot_sn: c.sn });
+      changed = a.raw.indexOf('acceptance-test') >= 0;
+      out('c2', '① 改模板后再上报 → ' + a.raw.slice(0, 150), changed ? 'ok' : 'bad');
+      await api('POST', '/api/templates', { endpoint: p, body: '' });
+      var b = await api('POST', p, { sn: c.sn }, { iot_sn: c.sn });
+      restored = b.raw.indexOf('acceptance-test') < 0 && b.raw.indexOf('"Result":0') >= 0;
+      out('c2', '② 恢复默认后再上报 → ' + b.raw.slice(0, 150), restored ? 'ok' : 'bad');
+    } catch (e) { out('c2', '✗ ' + e.message, 'bad'); }
+    var pass = changed && restored;
+    out('c2', pass ? '结论：模板即时生效且可恢复默认' : '结论：模板覆盖或恢复未生效', pass ? 'ok' : 'bad');
+    status('c2', pass ? 'pass' : 'fail');
+    return pass;
+  }
+
+  async function case3() {
+    clearCase('c3'); status('c3', 'run');
+    var c = cfg(), pass = false;
+    try {
+      var ws = await ensureWs();
+      out('c3', '✓ declare_ack 收到，已注册 SN=' + c.sn, 'ok');
+      var pongP = waitMsg(function (m) { return m.cmd === 'pong'; }, 4000);
+      ws.send(JSON.stringify({ cmd: 'ping' }));
+      await pongP;
+      out('c3', '✓ ping → pong', 'ok');
+
+      var reply = '{"Result":0,"Msg":"listen-ok","Content":{}}';
+      await api('POST', '/api/listen/acceptance', { dataCmd: 'acceptance_probe', reply: reply });
+      var hitP = waitMsg(function (m) { return typeof m.Msg === 'string' && m.Msg.indexOf('listen-ok') >= 0; }, 4000);
+      ws.send(JSON.stringify({ cmd: 'report', data: { cmd: 'acceptance_probe' } }));
+      await hitP;
+      out('c3', '✓ 监听任务命中 data.cmd=acceptance_probe，自动回复模板', 'ok');
+      await api('DELETE', '/api/listen/acceptance');
+
+      var h = await api('GET', '/health');
+      var online = h.json ? h.json.online : -1;
+      var devs = (h.json && h.json.devices) ? h.json.devices : '';
+      var hasExtra = !!(h.json && 'pending' in h.json && 'records' in h.json);
+      var good = online >= 1 && devs.indexOf(c.sn) >= 0 && hasExtra;
+      out('c3', '/health → ' + h.raw.slice(0, 220), good ? 'ok' : 'bad');
+      pass = good;
+      out('c3', pass ? '结论：WS 注册 / 心跳 / 监听任务 / 连接表全部正常' : '结论：连接表或 /health 字段不符', pass ? 'ok' : 'bad');
+    } catch (e) { out('c3', '✗ ' + e.message, 'bad'); }
+    status('c3', pass ? 'pass' : 'fail');
+    return pass;
+  }
+
+  async function case4() {
+    clearCase('c4'); status('c4', 'run');
+    var c = cfg(), connected = false, disconnected = false;
+    try {
+      await ensureWs();
+      var r = await api('POST', '/api/send/' + encodeURIComponent(c.sn), { cmd: 'setVolume', volume: 5 }, {}, 35);
+      connected = r.status === 200 && !!(r.json && r.json.code === 0);
+      out('c4', '① 已连接时下发 → ' + r.raw.slice(0, 220) + ' (' + r.ms + 'ms)', connected ? 'ok' : 'bad');
+    } catch (e) { out('c4', '✗ 下发失败：' + e.message, 'bad'); }
+    try {
+      closeWs();
+      await new Promise(function (res) { setTimeout(res, 400); });
+      var r2 = await api('POST', '/api/send/' + encodeURIComponent(c.sn), { cmd: 'setVolume', volume: 5 }, {}, 10);
+      disconnected = !!(r2.json && r2.json.code === -2);
+      out('c4', '② 断开 WS 后再下发 → ' + r2.raw.slice(0, 220), disconnected ? 'ok' : 'bad');
+    } catch (e) { out('c4', '✗ 断连检查失败：' + e.message, 'bad'); }
+    var pass = connected && disconnected;
+    out('c4', pass ? '结论：桥接回执正常，断连清理正常' : '结论：桥接或断连判定未通过', pass ? 'ok' : 'bad');
+    status('c4', pass ? 'pass' : 'fail');
+    return pass;
+  }
+
+  async function case5() {
+    clearCase('c5'); status('c5', 'run');
+    var c = cfg();
+    try {
+      await ensureWs();
+      out('c5', '已 declare，接下来 125 秒不发 ping（清扫每 30s 轮询，实际清理在 90–120s）。', 'info');
+      for (var i = 125; i > 0; i--) {
+        if (state.cancel) throw new Error('已取消');
+        await new Promise(function (res) { setTimeout(res, 1000); });
+        if (i % 10 === 0 || i === 125) out('c5', '…剩余 ' + i + 's', 'dim');
+      }
+      var h = await api('GET', '/health');
+      var devs = (h.json && h.json.devices) ? h.json.devices : '';
+      var gone = devs.indexOf(c.sn) < 0;
+      out('c5', '/health → ' + h.raw.slice(0, 220), gone ? 'ok' : 'bad');
+      out('c5', gone ? '结论：超时连接已被清扫' : '结论：连接仍在线，检查是否有其它同源连接', gone ? 'ok' : 'bad');
+      status('c5', gone ? 'pass' : 'fail');
+      return gone;
+    } catch (e) { out('c5', '✗ ' + e.message, 'bad'); status('c5', 'fail'); return false; }
+  }
+
+  async function cleanup() {
+    state.cancel = true;
+    closeWs();
+    try { await api('POST', '/api/templates', { endpoint: '/api/v1/record/face', body: '' }); } catch (e) {}
+    try { await api('DELETE', '/api/listen/acceptance'); } catch (e) {}
+  }
+
+  async function runAll() {
+    if (state.running) return;
+    state.running = true; state.cancel = false;
+    $('#btnRun').disabled = true;
+    ['c1', 'c2', 'c3', 'c4'].forEach(clearCase);
+    $('#summary').textContent = '运行中…';
+    var fns = [case1, case2, case3, case4], results = [];
+    for (var i = 0; i < fns.length; i++) {
+      var ok = false;
+      try { ok = await fns[i](); } catch (e) { ok = false; }
+      results.push(ok);
+    }
+    await cleanup();
+    var passed = results.filter(function (x) { return x; }).length;
+    $('#summary').textContent = '①–④ 通过 ' + passed + '/4';
+    $('#summary').style.color = passed === 4 ? 'var(--ok)' : 'var(--bad)';
+    $('#btnRun').disabled = false;
+    state.running = false;
+    banner(passed === 4 ? '①–④ 全部通过，⑤ 需单独运行（约 125 秒）。' : '有项目未通过，看对应结果区定位。', passed === 4 ? 'info' : 'warn');
+  }
+
+  async function testHealth() {
+    saveCfg();
+    try {
+      var h = await api('GET', '/health', '', {}, 8);
+      $('#healthOut').textContent = (h.status === 200 ? '✓ ' : '✗ HTTP ' + h.status + ' ') + h.raw;
+      $('#healthOut').className = 'hint ' + (h.status === 200 ? 'oktext' : 'badtext');
+      banner('', 'info');
+    } catch (e) {
+      $('#healthOut').textContent = '✗ ' + e.message;
+      $('#healthOut').className = 'hint badtext';
+      banner(e.message, 'warn');
+    }
+  }
+
+  loadCfg();
+  ['#ip', '#port', '#sn'].forEach(function (s) { $(s).addEventListener('change', saveCfg); });
+  $('#btnHealth').addEventListener('click', testHealth);
+  $('#btnRun').addEventListener('click', runAll);
+  $('#btnSweep').addEventListener('click', async function () {
+    state.cancel = false;
+    $('#summary').textContent = '⑤ 观察中…';
+    var ok = await case5();
+    $('#summary').textContent = ok ? '⑤ 通过' : '⑤ 未通过';
+  });
+  $('#btnClean').addEventListener('click', async function () {
+    await cleanup();
+    banner('已清理：模板恢复默认、监听任务删除、WS 已关闭。', 'info');
+  });
+  $('#btnClear').addEventListener('click', function () {
+    $$('.case .result').forEach(function (b) { b.innerHTML = ''; });
+    $$('.case .badge').forEach(function (b) { b.textContent = '未运行'; b.className = 'badge idle'; });
+    $('#summary').textContent = '未运行';
+    $('#summary').style.color = '';
+  });
+  $$('.run').forEach(function (b) {
+    b.addEventListener('click', async function () {
+      var id = b.getAttribute('data-case');
+      state.cancel = false;
+      var fn = { '1': case1, '2': case2, '3': case3, '4': case4, '5': case5 }[id];
+      if (fn) await fn();
+    });
+  });
+
+  fetch(PING).then(function (r) { return r.json(); }).then(function (j) {
+    if (j && j.ok) banner('', 'info');
+    else banner(NO_PROXY_MSG, 'warn');
+  }).catch(function () { banner(NO_PROXY_MSG, 'warn'); });
+})();
+</script>
+</body>
+</html>
