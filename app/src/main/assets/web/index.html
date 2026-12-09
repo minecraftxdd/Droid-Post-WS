@@ -293,6 +293,25 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     try { return JSON.stringify(typeof v === 'string' ? JSON.parse(v) : v, null, 2); }
     catch (e) { return String(v); }
   }
+  // 只还原换行类转义：\n / \\n / \r\n / \r → 真实换行，去掉多余的反斜杠。
+  // 刻意保留 \" 与路径里的 \（如 C:\temp），避免破坏 JSON 结构和误伤普通反斜杠。
+  function unescapeText(s) {
+    return String(s == null ? '' : s)
+      .replace(/\\r\\n/g, '\n')
+      .replace(/\\{1,2}n/g, '\n')
+      .replace(/\\r/g, '\n')
+      .replace(/\r/g, '');
+  }
+  // 详情：payload 单独以文本呈现，不再被 JSON.stringify 二次转义成 \n / \"
+  function formatDetail(row) {
+    var raw = row.payload == null ? '' : String(row.payload);
+    var payloadText;
+    try { payloadText = JSON.stringify(JSON.parse(raw), null, 2); }
+    catch (e) { payloadText = raw; }
+    payloadText = unescapeText(payloadText);
+    var meta = { sn: row.sn || '', ts: row.ts, time: fmtTime(row.ts) };
+    return JSON.stringify(meta, null, 2) + '\n\n── 上报内容 ──\n' + payloadText;
+  }
 
   async function api(method, path, body) {
     var opt = { method: method, headers: { 'Content-Type': 'application/json' } };
@@ -464,7 +483,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     var html = '<table class="tbl"><thead><tr><th style="width:170px">时间</th>'
       + '<th style="width:130px">设备 SN</th><th>数据摘要</th><th style="width:118px">操作</th></tr></thead><tbody>';
     rows.forEach(function (o, i) {
-      var summary = o.payload ? String(o.payload).replace(/\s+/g, ' ').slice(0, 160) : '';
+      var summary = o.payload ? unescapeText(o.payload).replace(/\s+/g, ' ').slice(0, 160) : '';
       html += '<tr><td class="nowrap" data-label="时间">' + fmtTime(o.ts) + '</td>'
         + '<td data-label="设备 SN">' + (o.sn ? '<code>' + esc(o.sn) + '</code>' : '<span class="muted">-</span>') + '</td>'
         + '<td class="mono ellipsis" data-label="数据摘要" title="' + esc(summary) + '">' + esc(summary) + '</td>'
@@ -477,7 +496,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     box.querySelectorAll('button[data-act]').forEach(function (b) {
       b.onclick = function () {
         if (b.getAttribute('data-act') === 'detail') {
-          showModal('记录详情 · ' + TYPES[type].label, pretty(rows[+b.getAttribute('data-i')]));
+          showModal('记录详情 · ' + TYPES[type].label, formatDetail(rows[+b.getAttribute('data-i')]));
         } else {
           delRecord(type, +b.getAttribute('data-ts'));
         }
