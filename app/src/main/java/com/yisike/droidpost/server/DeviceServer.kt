@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import com.yisike.droidpost.R
 import com.yisike.droidpost.core.Codes
 import com.yisike.droidpost.core.DeviceRegistry
 import com.yisike.droidpost.core.DeviceStore
@@ -112,7 +113,7 @@ class DeviceServer : Service() {
         Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("设备接入服务")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .build()
 

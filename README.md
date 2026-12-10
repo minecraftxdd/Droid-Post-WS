@@ -195,8 +195,15 @@ curl -X POST http://<手机IP>:8080/api/templates \
 │       │   │   ├── DeviceRegistry.kt     # WS 连接表、桥接、监听任务、心跳清扫
 │       │   │   └── Events.kt             # 管理页实时广播与日志环形缓冲
 │       │   └── server/DeviceServer.kt    # 前台服务 + 全部 HTTP / WS 路由
-│       └── res/                          # 字符串、网络安全配置
-├── tools/acceptance/                     # PC 端批量验收台（可选）
+│       └── res/
+│           ├── mipmap-*/                  # 启动器图标（5 档密度 + 自适应前景）
+│           ├── mipmap-anydpi-v26/        # 自适应图标定义（API 26+）
+│           ├── drawable-*/               # 通知栏小图标（纯白 alpha 单色）
+│           ├── values/                   # 应用名、自适应图标背景色
+│           └── xml/                     # 网络安全配置（明文放行）
+├── tools/
+│   ├── generate_icons.py                # 图标资源生成脚本（Pillow，可复现）
+│   └── acceptance/                      # PC 端批量验收台（可选）
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 ├── .gitignore
 └── README.md
