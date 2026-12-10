@@ -71,14 +71,13 @@ class DeviceRegistry(private val scope: CoroutineScope) {
 
     /**
      * 下发指令并挂起等回执；未连接返回 -2，30s 无回执返回 -3。
-     * 同一设备同时仅支持一个挂起指令（联调场景一问一答）。
      *
-     * 兼容两种回执协议：
-     *  - 老协议 / 测试台模拟设备：{"cmd":"response","from":<id>,"data":{...}} → 按 from 关联
-     *  - 真实设备固件：发出 {"cmd":"setDoor",...} 回 {"cmd":"setDoorRet",...}，
-     *    整帧即回执、不带 from → 按设备 SN 关联（completeByDevice）
+     * 关联键首选下发帧里的 from（UUID）——设备回执会原样带回该 from
+     * （等价 ws-proxy 的 request/response 配对），由 resolveByFrom 处理。
+     * 仅当固件未回传 from 时，才按设备 SN + cmd 规则兜底（completeByDevice）。
      *
-     * 发送帧里的 from 予以保留：若固件会回声 from，仍可走老协议路径。
+     * to_device 帧里的 from 是服务端自己加的关联字段，设备不认识但会原样回传，
+     * 因此服务端必须自己维护 from → HTTP 挂起请求的映射表（byId）。
      */
     suspend fun send(sn: String, body: JSONObject): SendResult {
         val session = sessions[sn] ?: return SendResult.NotConnected
@@ -104,7 +103,32 @@ class DeviceRegistry(private val scope: CoroutineScope) {
         }
     }
 
-    /** 老协议回执：{"cmd":"response","from":<id>,"data":{...}} */
+    /**
+     * 【主关联】设备回执会原样带回下发帧里的 from，按 from 精确配对挂起的 HTTP 请求。
+     * 不要求 cmd == "response"：真实设备回 {"cmd":"setDoorRet","from":<id>,...}，
+     * 整帧就是回执，直接送回网页显示。
+     * 老协议帧 {"cmd":"response","from":<id>,"data":{...}} 则取 data 子对象，保持兼容。
+     * from 顶层优先，其次兼容固件把它塞进 data.from 的情况。
+     * @return 是否命中挂起请求（命中后 /ws 不再走其他分支）
+     */
+    fun resolveByFrom(msg: JSONObject): Boolean {
+        var from = msg.optString("from").trim()
+        if (from.isEmpty()) {
+            val data = msg.optJSONObject("data")
+            if (data != null) from = data.optString("from").trim()
+        }
+        if (from.isEmpty()) return false
+        val p = byId.remove(from) ?: return false
+        bySn.remove(p.sn, p)
+        val reply = if (msg.optString("cmd") == "response") {
+            msg.optJSONObject("data") ?: msg
+        } else {
+            msg
+        }
+        return p.deferred.complete(reply)
+    }
+
+    /** 兼容：老协议 response 帧未带顶层 from 时按 from 再兜一次（正常由 resolveByFrom 覆盖） */
     fun onResponse(from: String?, data: JSONObject?) {
         if (from.isNullOrBlank()) return
         val p = byId.remove(from) ?: return

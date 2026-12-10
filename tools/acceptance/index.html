@@ -124,7 +124,7 @@ code{font-family:ui-monospace,Consolas,monospace;background:var(--code-bg);paddi
 
   <section class="card case" id="c4">
     <div class="case-head"><h2>④ HTTP → WS 桥接与断连清理</h2><span class="badge idle">未运行</span></div>
-    <p class="desc">模拟设备自动回 <code>response</code>：已连接时 <code>/api/send/{sn}</code> 应返回 <code>code:0</code>；关闭 WS 后应返回 <code>code:-2</code>。</p>
+    <p class="desc">模拟设备按真实固件行为回执：<code>cmd</code> 由下发指令派生为 <code>xxxRet</code>，并<b>原样带回 to_device 的 from</b>（整帧即回执），以此验证按 from 配对的桥接链路；已连接时 <code>/api/send/{sn}</code> 应返回 <code>code:0</code> 且 data 含 <code>xxxRet</code>，关闭 WS 后返回 <code>code:-2</code>。</p>
     <button class="btn run" data-case="4">运行本项</button>
     <div class="result"></div>
   </section>
@@ -306,8 +306,16 @@ code{font-family:ui-monospace,Consolas,monospace;background:var(--code-bg);paddi
         });
         if (m.cmd === 'declare_ack' && m.code === 0) { clearTimeout(timer); resolve(ws); }
         if (m.cmd === 'to_device') {
-          ws.send(JSON.stringify({ cmd: 'response', from: m.from, data: { code: 0, echo: 'acceptance' } }));
-          out('c4', '← to_device，已自动回 response（from=' + m.from + '）', 'dim');
+          // 真实固件：cmd 派生为 xxxRet，原样带回 to_device 的 from，整帧即回执
+          var sent = m.data || {};
+          var base = String(sent.cmd || 'unknown');
+          var retCmd = /Ret$/.test(base) ? base : base + 'Ret';
+          var reply = { cmd: retCmd, from: m.from, code: 0, echo: 'acceptance' };
+          Object.keys(sent).forEach(function (k) {
+            if (k !== 'cmd' && !(k in reply)) reply[k] = sent[k];
+          });
+          ws.send(JSON.stringify(reply));
+          out('c4', '← to_device，已回 ' + retCmd + '（from=' + m.from + ' 原样带回）', 'dim');
         }
       };
       ws.onerror = function () {
@@ -404,8 +412,10 @@ code{font-family:ui-monospace,Consolas,monospace;background:var(--code-bg);paddi
     try {
       await ensureWs();
       var r = await api('POST', '/api/send/' + encodeURIComponent(c.sn), { cmd: 'setVolume', volume: 5 }, {}, 35);
-      connected = r.status === 200 && !!(r.json && r.json.code === 0);
-      out('c4', '① 已连接时下发 → ' + r.raw.slice(0, 220) + ' (' + r.ms + 'ms)', connected ? 'ok' : 'bad');
+      var d = r.json && r.json.data;
+      connected = r.status === 200 && !!(r.json && r.json.code === 0 && d && /Ret$/.test(String(d.cmd || '')));
+      out('c4', '① 已连接时下发 → ' + r.raw.slice(0, 260) + ' (' + r.ms + 'ms)'
+        + (connected ? ' · 已收到设备回执 JSON' : ''), connected ? 'ok' : 'bad');
     } catch (e) { out('c4', '✗ 下发失败：' + e.message, 'bad'); }
     try {
       closeWs();

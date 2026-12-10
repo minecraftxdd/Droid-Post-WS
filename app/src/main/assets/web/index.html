@@ -401,6 +401,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + '<div class="card-title">指令下发 <span class="muted">HTTP → WS 桥接</span></div>'
       + '<div class="muted" style="margin:6px 0 12px">向已连接设备下发 JSON 指令并等待设备回执：'
       + '如发送 <code>setDoor</code> 会显示设备返回的 <code>setDoorRet</code> 完整 JSON。'
+      + '下发帧携带 <code>from</code>，设备回执需<b>原样带回该 from</b> 才能与请求配对。'
       + '未连接返回 -2，30s 无回执返回 -3。</div>'
       + '<div class="form">'
       + '<input id="sendSn" placeholder="设备 SN，如 TEST001">'

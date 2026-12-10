@@ -67,14 +67,17 @@
 | --- | --- |
 | `declare` | 以 `sn` 注册设备，返回 `declare_ack` |
 | `ping` | 刷新心跳，返回 `pong` |
-| `response` | 按 `from` 唤醒挂起的 HTTP 桥接请求 |
-| 其他 | 命中监听任务（`data.cmd`）时按配置模板自动回复 |
+| 任意带 `from` 的回执帧 | **主关联**：按 `from` 精确唤醒挂起的 HTTP 桥接请求，设备返回的整帧 JSON 回显到网页 |
+| `response` | 老协议：取 `data` 子对象作为回执（兼容模拟设备） |
+| 其他 | 未携带 `from` 时按设备 SN + cmd 兜底关联；仍不命中则命中监听任务（`data.cmd`）按模板自动回复 |
 
 断连自动清理连接表；90 秒无心跳主动清除。
 
 ### 2.4 HTTP → WS 桥接
 
 `POST /api/send/{sn}` 把 JSON 指令下发给已连接设备并挂起等待回执：设备未连接返回 `-2`，30 秒无回执返回 `-3`，正常回执包装为 `{"code":0,"msg":"ok","data":{...}}`。
+
+关联键为下发帧里的 `from`（服务端生成的 UUID）：服务端下发 `{"cmd":"to_device","from":"<id>","to":"<sn>","data":{...指令...}}`，设备回执需**原样带回该 `from`**，例如发送 `{"cmd":"setDoor",...}` 后回 `{"cmd":"setDoorRet","from":"<id>",...}`。服务端按 `from` 精确配对挂起的 HTTP 请求，并把设备返回的完整 JSON 放在响应的 `data` 中，网页直接展示。若固件未回传 `from`，退化为按设备 SN 与 cmd 前缀（`setDoorRet` / `xxxAck` / `xxxResult` 等）兜底关联。
 
 ### 2.5 管理接口
 

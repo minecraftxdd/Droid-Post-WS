@@ -328,6 +328,13 @@ private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistr
                 for (frame in incoming) {
                     val text = (frame as? Frame.Text)?.readText() ?: continue
                     val msg = runCatching { JSONObject(text) }.getOrNull() ?: continue
+                    sn?.let { registry.touch(it) }
+
+                    // ① 主关联：下发帧里的 from 由服务端加、设备回执原样带回，按 from 精确配对。
+                    //    与 cmd 无关 —— 设备回 {"cmd":"setDoorRet","from":<id>,...} 也能命中，
+                    //    整帧就是回执，直接送回网页；命中后不再走 cmd 分发。
+                    if (registry.resolveByFrom(msg)) continue
+
                     when (msg.optString("cmd")) {
                         "declare" -> {
                             val id = msg.optString("sn").trim()
@@ -339,20 +346,12 @@ private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistr
                                 send(Frame.Text("""{"cmd":"declare_ack","sn":"$id","code":0}"""))
                             }
                         }
-                        "ping" -> {
-                            sn?.let { registry.touch(it) }
-                            send(Frame.Text("""{"cmd":"pong"}"""))
-                        }
-                        // 老协议 / 模拟设备回执：{"cmd":"response","from":<id>,"data":{...}}
-                        "response" -> {
-                            registry.onResponse(msg.optString("from"), msg.optJSONObject("data"))
-                            // 兜底：固件整帧就是 response、未携带 from 时，按 SN 关联（前面没命中才会生效）
-                            sn?.let { registry.completeByDevice(it, msg) }
-                        }
+                        "ping" -> send(Frame.Text("""{"cmd":"pong"}"""))
+                        // 老协议兜底：response 帧未携带顶层 from 时按 from 再试一次
+                        "response" -> registry.onResponse(msg.optString("from"), msg.optJSONObject("data"))
                         else -> {
-                            sn?.let { registry.touch(it) }
-                            // 设备固件回执（如发出 setDoor → 收到 {"cmd":"setDoorRet",...}）：
-                            // 整帧即回执，按设备 SN 关联挂起的 /api/send 请求，把完整 JSON 送回网页。
+                            // ② 兜底：固件确实没回传 from 时，按设备 SN + cmd 相关性关联回执
+                            //    （如发出 setDoor → 收到 setDoorRet），整帧送回网页。
                             val handled = sn?.let { registry.completeByDevice(it, msg) } ?: false
                             if (!handled) {
                                 val reply = registry.matchListenTask(msg)
