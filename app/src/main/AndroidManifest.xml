@@ -6,12 +6,12 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <!-- API 34 新增，Android 11 上会被忽略，不影响安装 -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <!-- POST_NOTIFICATIONS 仅 API 33+ 有意义，Android 11 会忽略该声明 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
     <application
+        android:name=".DroidPostApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -30,10 +30,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Android 11 不需要声明服务类型标记；
+             部分 API 30 ROM 会因该标记在 startForeground 时校验失败，故省略。 -->
         <service
             android:name=".server.DeviceServer"
-            android:exported="false"
-            android:foregroundServiceType="dataSync"/>
+            android:exported="false"/>
     </application>
 
 </manifest>

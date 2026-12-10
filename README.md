@@ -86,6 +86,7 @@
 | GET | `/` | Web 管理页 |
 | GET | `/health` | 健康检查，返回 ok / ip / port / online / devices / pending / records / subscribers |
 | GET | `/api/logs` | 最近 200 条请求日志 |
+| GET | `/api/crashlog` | 最近一次未捕获崩溃的完整堆栈（无 adb 时排障用，`hasCrash` / `stack`） |
 | GET / POST | `/api/templates` | 查询 / 修改响应模板（`body` 留空恢复默认） |
 | GET / POST | `/api/devices` | 查询 / 配置设备 token |
 | DELETE | `/api/devices/{sn}` | 清除指定设备的 token |
@@ -103,6 +104,13 @@
 - 记录按类型存内存队列，每类上限 1000 条；**杀进程即丢失**。模板与 token 为持久化数据。
 
 ---
+
+### 2.7 Android 11 适配与崩溃排障
+
+- 版本组合 `minSdk 26 / targetSdk 30 / compileSdk 35`：Android 11（API 30）不触发 12+ 的前台服务启动限制、13 的通知权限、14 的 FGS 类型强校验。
+- 清单**不声明** `foregroundServiceType`，`startForeground` 统一用两参数版本；`POST_NOTIFICATIONS` 只在 API 33+ 运行时申请；通知渠道创建带 `SDK_INT >= O` 保护。
+- 启动链路（前台服务、WifiLock、Ktor）各自兜住异常，避免单点失败让整个进程被系统杀掉。
+- 若仍闪退：`DroidPostApp` 会把未捕获异常写入 `filesDir/crash.txt`。重新打开 App，首页会直接显示堆栈；服务起来后也可在浏览器访问 `http://<手机IP>:8080/api/crashlog` 取到同样内容，把 `stack` 贴出来即可精确定位。
 
 ## 三、技术栈
 
@@ -188,7 +196,8 @@ curl -X POST http://<手机IP>:8080/api/templates \
 │       ├── AndroidManifest.xml           # 权限、前台服务、明文放行
 │       ├── assets/web/index.html         # 内嵌 Web 管理页（单文件）
 │       ├── java/com/yisike/droidpost/
-│       │   ├── MainActivity.kt           # 启动前台服务、显示本机 IP
+│       │   ├── DroidPostApp.kt           # 全局崩溃堆栈落盘（filesDir/crash.txt）
+│       │   ├── MainActivity.kt           # 启动前台服务、显示本机 IP 与崩溃堆栈
 │       │   ├── core/
 │       │   │   ├── Protocol.kt           # 端点表、错误码、默认模板、签名校验
 │       │   │   ├── DeviceStore.kt        # 模板 / token 持久化、记录内存队列

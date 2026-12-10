@@ -6,10 +6,11 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
+import com.yisike.droidpost.DroidPostApp
 import com.yisike.droidpost.R
 import com.yisike.droidpost.core.Codes
 import com.yisike.droidpost.core.DeviceRegistry
@@ -43,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 /**
@@ -75,13 +77,15 @@ class DeviceServer : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = buildNotification("端口 $PORT 已监听")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTI_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTI_ID, notification)
+        // Android 11 用两参数 startForeground 即可；Manifest 不再声明
+        // foregroundServiceType，避免部分 API 30 ROM 校验失败直接杀进程。
+        try {
+            startForeground(NOTI_ID, buildNotification("端口 $PORT 已监听"))
+        } catch (e: Throwable) {
+            Log.e("DroidPost", "startForeground failed", e)
         }
-        acquireWifiLock()
+        // WifiLock 失败不该让整个进程崩掉
+        runCatching { acquireWifiLock() }.onFailure { Log.e("DroidPost", "WifiLock failed", it) }
         if (server == null) startHttpServer()
         return START_STICKY
     }
@@ -90,9 +94,19 @@ class DeviceServer : Service() {
         val s = store
         val r = registry
         val webHtml = loadWebPage()
-        server = embeddedServer(CIO, port = PORT, host = "0.0.0.0") {
-            deviceModule(s, r, webHtml)
-        }.start(wait = false)
+        val crashLog = try {
+            val f = File(filesDir, DroidPostApp.CRASH_FILE)
+            if (f.exists()) f.readText() else ""
+        } catch (e: Exception) {
+            ""
+        }
+        try {
+            server = embeddedServer(CIO, port = PORT, host = "0.0.0.0") {
+                deviceModule(s, r, webHtml, crashLog)
+            }.start(wait = false)
+        } catch (e: Throwable) {
+            Log.e("DroidPost", "start http server failed", e)
+        }
     }
 
     /** 管理页由 assets 提供：零 CDN 依赖，手机热点无外网也能打开 */
@@ -103,10 +117,12 @@ class DeviceServer : Service() {
     }
 
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID, "设备接入服务", NotificationManager.IMPORTANCE_LOW
-        )
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID, "设备接入服务", NotificationManager.IMPORTANCE_LOW
+            )
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
     }
 
     private fun buildNotification(text: String): Notification =
@@ -137,13 +153,24 @@ class DeviceServer : Service() {
 }
 
 /** 路由单独抽成 Application 扩展，避免多层嵌套 lambda 的隐式接收者歧义 */
-private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistry, webHtml: String) {
+private fun Application.deviceModule(
+    store: DeviceStore, registry: DeviceRegistry, webHtml: String, crashLog: String
+) {
     install(WebSockets)
 
     routing {
         // ---- Web 管理界面（对齐 http-web 的 GET /）----
         get("/") {
             call.respondText(webHtml, ContentType.Text.Html)
+        }
+
+        /** 无 adb 时取崩溃堆栈：浏览器打开 http://<IP>:8080/api/crashlog */
+        get("/api/crashlog") {
+            call.respondText(
+                JSONObject().put("hasCrash", crashLog.isNotBlank())
+                    .put("stack", crashLog).toString(),
+                ContentType.Application.Json
+            )
         }
 
         get("/health") {
