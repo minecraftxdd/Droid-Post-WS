@@ -212,7 +212,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     <div class="sidebar-header">
       <div class="logo">
         <div class="mark">D</div>
-        <div><b>设备Http服务端</b><small>Droid-Post · 8080</small></div>
+        <div><b>设备Http服务端</b><small>Droid-Post · 自适应端口</small></div>
       </div>
     </div>
     <nav class="sidebar-nav" id="nav"></nav>
@@ -224,7 +224,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
   <div class="main">
     <div class="topbar">
       <h1 id="pageTitle">服务概览</h1>
-      <span class="addr" id="addr">http://-:8080</span>
+      <span class="addr" id="addr">http://-:--</span>
       <div class="status" id="liveStatus"><span class="light"></span><span>连接中…</span></div>
       <button class="btn ghost" id="themeBtn">切换主题</button>
     </div>
@@ -344,9 +344,10 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
   $('#modalClose').onclick = function () { $('#modal').classList.remove('show'); };
   $('#modal').onclick = function (e) { if (e.target.id === 'modal') this.classList.remove('show'); };
 
-  function setAddr(ip, port) {
+  function setAddr(ip, port, fallback) {
     var el = $('#addr');
-    if (el && ip) el.textContent = 'http://' + ip + ':' + port;
+    if (el && ip) el.textContent = 'http://' + ip + ':' + port +
+      (fallback ? '  ⚠ 8080 被占用，已自动换端口' : '');
   }
   function setLive(on) {
     var el = $('#liveStatus');
@@ -685,7 +686,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     var r = await api('GET', '/health');
     if (!r.json) return;
     health = r.json;
-    setAddr(r.json.ip, r.json.port);
+    setAddr(r.json.ip, r.json.port, r.json.portFallback);
     if (currentTab === 'dashboard') paintDashboard(r.json);
   }
 
@@ -715,7 +716,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
           if (tb && document.activeElement !== tb) tb.value = String(m.body || '');
         }
       } else if (m.type === 'hello') {
-        setAddr(m.ip, m.port);
+        setAddr(m.ip, m.port, m.portFallback);
       }
     };
     ws.onclose = function () { setLive(false); setTimeout(connectEvents, 3000); };

@@ -14,6 +14,7 @@ import java.io.StringWriter
  *  - 下次打开 App 会在首页直接显示堆栈；
  *  - 服务起来后可用 GET /api/crashlog 在浏览器里取到同样内容。
  * 写完仍交给系统默认 handler 处理，不改变正常崩溃行为。
+ * 唯一例外：明确的端口占用异常只留堆栈、不杀进程，让服务端自动换端口能跑完。
  */
 class DroidPostApp : Application() {
 
@@ -36,12 +37,32 @@ class DroidPostApp : Application() {
                 File(filesDir, CRASH_FILE).writeText(text)
                 Log.e(TAG, "crash saved to $CRASH_FILE\n$text")
             }
-            if (previous != null) {
+            if (isPortConflict(error)) {
+                // 端口冲突是可恢复错误。Ktor CIO 引擎协程 bind 失败会把异常抛到这里，
+                // 若交系统默认 handler 杀进程，START_STICKY 重建后又撞同一端口，
+                // 会陷入「重启 → 失败」死循环。DeviceServer 已用 java.net 预探测
+                // 规避该路径，这里只作兜底。
+                Log.w(TAG, "port conflict swallowed, service keeps retrying: ${error.message}")
+            } else if (previous != null) {
                 previous.uncaughtException(thread, error)
             } else {
                 kotlin.system.exitProcess(1)
             }
         }
+    }
+
+    /** 只放行明确的端口占用异常，其余仍按正常崩溃处理 */
+    private fun isPortConflict(error: Throwable): Boolean {
+        var cause: Throwable? = error
+        var depth = 0
+        while (cause != null && depth++ < 8) {
+            if (cause is java.net.BindException) return true
+            val m = cause.message
+            if (m != null && (m.contains("Address already in use", ignoreCase = true) ||
+                              m.contains("EADDRINUSE", ignoreCase = true))) return true
+            cause = cause.cause
+        }
+        return false
     }
 
     companion object {

@@ -11,7 +11,7 @@
 | 场景 | 怎么用 |
 | --- | --- |
 | 设备出厂 / 现场调试 | 把设备的服务器地址指向手机 IP，验证上报字段、回调格式、响应分支 |
-| 无 PC 环境 | 手机开热点，设备直连 `http://<手机IP>:8080` |
+| 无 PC 环境 | 手机开热点，设备直连 `http://<手机IP>:<服务端端口>`（默认 8080，见 2.8） |
 | 模拟服务端响应 | 每个上报端点可现场改 `Result / Msg / Content`，验证固件对放行、拒绝等分支的处理 |
 | 指令下行联调 | `POST /api/send/{sn}` 经 WebSocket 推给设备，同步等待回执 |
 | 接口验收与排障 | Web 管理页实时查看上报记录、请求 / 响应日志、在线设备 |
@@ -25,7 +25,7 @@
 
 ### 2.1 内嵌 Web 管理界面
 
-浏览器打开 `http://<手机IP>:8080/` 即进入管理页。单文件内嵌在 APK 的 assets 中，**零外部依赖、断网可用**。
+浏览器打开 `http://<手机IP>:<服务端端口>/` 即进入管理页（默认 8080；端口冲突时自动退让，见 2.8）。单文件内嵌在 APK 的 assets 中，**零外部依赖、断网可用**。
 
 | 模块 | 内容 |
 | --- | --- |
@@ -84,7 +84,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/` | Web 管理页 |
-| GET | `/health` | 健康检查，返回 ok / ip / port / online / devices / pending / records / subscribers |
+| GET | `/health` | 健康检查，返回 ok / ip / port（**实际端口**）/ requestedPort / portFallback / online / devices / pending / records / subscribers |
 | GET | `/api/logs` | 最近 200 条请求日志 |
 | GET | `/api/crashlog` | 最近一次未捕获崩溃的完整堆栈（无 adb 时排障用，`hasCrash` / `stack`） |
 | GET / POST | `/api/templates` | 查询 / 修改响应模板（`body` 留空恢复默认） |
@@ -110,20 +110,33 @@
 - 版本组合 `minSdk 26 / targetSdk 30 / compileSdk 35`：Android 11（API 30）不触发 12+ 的前台服务启动限制、13 的通知权限、14 的 FGS 类型强校验。
 - 清单**不声明** `foregroundServiceType`，`startForeground` 统一用两参数版本；`POST_NOTIFICATIONS` 只在 API 33+ 运行时申请；通知渠道创建带 `SDK_INT >= O` 保护。
 - 启动链路（前台服务、WifiLock、Ktor）各自兜住异常，避免单点失败让整个进程被系统杀掉。
-- 若仍闪退：`DroidPostApp` 会把未捕获异常写入 `filesDir/crash.txt`。重新打开 App，首页会直接显示堆栈；服务起来后也可在浏览器访问 `http://<手机IP>:8080/api/crashlog` 取到同样内容，把 `stack` 贴出来即可精确定位。
+- 若仍闪退：`DroidPostApp` 会把未捕获异常写入 `filesDir/crash.txt`。重新打开 App，首页会直接显示堆栈；服务起来后也可在浏览器访问 `http://<手机IP>:<实际端口>/api/crashlog` 取到同样内容，把 `stack` 贴出来即可精确定位。
+
+### 2.8 端口冲突与自动退让
+
+- 端口候选固定为 **8080 → 8081 → 8082 → 8888**，按序试绑，8080 优先（设备端上报地址通常写死 8080）。**不使用随机端口**，否则设备会全部离线。
+- 启动前先用 `java.net.ServerSocket`（`SO_REUSEADDR`）逐个探测：被占用的端口直接跳过，只对确认可用的端口创建 Ktor 引擎，从源头避开 `BindException`。注意 Ktor CIO 自身未开启 `reuseAddress`，极端 `TIME_WAIT` 场景下仍可能「探测通过但绑定失败」，此时由 catch 兜住并自动退到下一个端口。
+- 真实端口、启动结果、失败原因统一写入 `core/ServerStatus`（进程内静态 + SharedPreferences），并同步到：
+  - 前台服务通知（成功显示「端口 X 已监听」，失败显示「端口冲突，服务未启动」）；
+  - App 首页（点击文字或返回本页刷新）；
+  - `/health` 的 `port` / `portFallback` 字段与 `WS /events` 的 hello 帧；
+  - Web 管理页地址栏（换端口时带 `⚠ 8080 被占用` 提示）。
+- **⚠ 换端口后必须同步修改设备端上报地址**，否则服务活着但设备全部离线。App 首页与通知都会给出该提示。
+- 四个候选全部失败时，服务不会假装「已监听」；`START_STICKY` 会在下次重建时重试。`DroidPostApp` 对明确的 `BindException` 只落堆栈、不杀进程，避免「重启 → 撞同一端口 → 再崩」死循环。
+- 排障：先看通知栏与 App 首页；服务已起来时 `curl http://<手机IP>:<实际端口>/health` 可直接看到 `port` 与 `portFallback`。
 
 ## 三、技术栈
 
 | 项 | 版本 / 选型 |
 | --- | --- |
 | 语言 | Kotlin 2.1.0 |
-| 服务端 | Ktor 3.1.3（CIO + WebSockets），单进程双协议同端口 8080 |
+| 服务端 | Ktor 3.1.3（CIO + WebSockets），单进程双协议同端口，默认 8080 / 冲突自动退让 |
 | 协程 | kotlinx-coroutines-android 1.10.1 |
 | 构建 | Gradle 8.7 / AGP 8.6.1 / JDK 17 |
 | SDK | `compileSdk 35` / `minSdk 26` / `targetSdk 30`（适配 Android 11） |
 | 存储 | SharedPreferences（模板、token）+ 内存队列（记录） |
 | 界面 | 原生 Activity + 内嵌单页 HTML（不引入 Compose / Room / KSP） |
-| 保活 | 前台服务（`dataSync`）+ 通知渠道 + WifiLock + 明文放行 |
+| 保活 | 前台服务（不声明 FGS 类型，兼容 Android 11）+ 通知渠道 + WifiLock + 明文放行 |
 | 打包 | GitHub Actions → debug APK |
 | 版本 | `0.1.0-dev`（versionCode 1） |
 
@@ -162,9 +175,9 @@
 2. 打开仓库 Actions 页，等 `Android APK` 跑完，在 Artifacts 下载 `DroidPost-dev-*.apk`。
 3. 安装到 Android 11（或更高）设备。后续版本可直接覆盖安装（debug 签名一致）；若装过其它同名包，先卸载。
 4. 让设备与手机处于**同一网段**（推荐手机开热点，或在路由器给手机 MAC 做 DHCP 静态绑定）；路由器不能开 AP 隔离。
-5. 浏览器打开 `http://<手机IP>:8080/` 进入管理页；手机 App 首页也会显示当前 IP。
+5. 浏览器打开 `http://<手机IP>:<服务端端口>/` 进入管理页（默认 8080）；实际端口以通知栏、App 首页或 `/health` 返回的 `port` 为准，手机 App 首页也会显示当前 IP。
 
-验活与上报：
+验活与上报（若服务端已自动换端口，把下面命令里的 `8080` 换成实际端口）：
 
 ```bash
 # 健康检查

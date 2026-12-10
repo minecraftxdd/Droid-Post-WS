@@ -21,6 +21,7 @@ import com.yisike.droidpost.core.SendResult
 import com.yisike.droidpost.core.err
 import com.yisike.droidpost.core.localIp
 import com.yisike.droidpost.core.ok
+import com.yisike.droidpost.core.ServerStatus
 import com.yisike.droidpost.core.verifySignature
 import io.ktor.http.ContentType
 import io.ktor.server.application.Application
@@ -45,18 +46,23 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.json.JSONObject
 import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.util.UUID
 
 /**
- * 阶段 2/3 + 内嵌 Web 管理界面：单进程双协议（HTTP 与 WS 同端口 8080）。
+ * 阶段 2/3 + 内嵌 Web 管理界面：单进程双协议（HTTP 与 WS 同端口）。
  * HTTP：15 个设备上报端点 + 管理/桥接/监听任务接口 + 管理页静态资源
  * WS  ：/ws 为设备协议；/events 为管理页实时事件（等价 http-web 的 Socket.IO 广播）
+ * 默认端口 8080；被占用时自动退让到 8081 / 8082 / 8888，真实端口写入 ServerStatus。
  * 阶段 4 再补 Room 落库、Compose 界面、通知。
  */
 class DeviceServer : Service() {
 
     companion object {
-        const val PORT = 8080
+        /** 兼容旧引用；运行时真实端口一律读 ServerStatus.port */
+        const val PORT = ServerStatus.DEFAULT_PORT
         private const val CHANNEL_ID = "device_server"
         private const val NOTI_ID = 1
     }
@@ -80,7 +86,7 @@ class DeviceServer : Service() {
         // Android 11 用两参数 startForeground 即可；Manifest 不再声明
         // foregroundServiceType，避免部分 API 30 ROM 校验失败直接杀进程。
         try {
-            startForeground(NOTI_ID, buildNotification("端口 $PORT 已监听"))
+            startForeground(NOTI_ID, buildNotification("正在启动，探测端口…"))
         } catch (e: Throwable) {
             Log.e("DroidPost", "startForeground failed", e)
         }
@@ -90,6 +96,16 @@ class DeviceServer : Service() {
         return START_STICKY
     }
 
+    /**
+     * 端口可用性探测 + 自动退让。
+     *
+     * 关键点：Ktor 3.1.3 CIO 在 bind 失败时，除了把异常同步抛回 start()，
+     * 引擎内部的 LAZY launch 还会再 throw 一次；那个 scope 没有
+     * CoroutineExceptionHandler，异常会落到线程默认 UncaughtExceptionHandler
+     * （即 DroidPostApp）并杀掉进程。所以必须先用 java.net 把端口探测干净，
+     * 只对确认可用的端口创建 Ktor 引擎，从源头避开这条路径。
+     * 全部候选端口都失败时明确落状态，不再假装「已监听」。
+     */
     private fun startHttpServer() {
         val s = store
         val r = registry
@@ -100,13 +116,60 @@ class DeviceServer : Service() {
         } catch (e: Exception) {
             ""
         }
-        try {
-            server = embeddedServer(CIO, port = PORT, host = "0.0.0.0") {
-                deviceModule(s, r, webHtml, crashLog)
-            }.start(wait = false)
-        } catch (e: Throwable) {
-            Log.e("DroidPost", "start http server failed", e)
+
+        val failures = mutableListOf<String>()
+        for (p in ServerStatus.PORT_CANDIDATES) {
+            if (!isPortFree(p)) {
+                failures.add("$p 被占用")
+                continue
+            }
+            val candidate = try {
+                embeddedServer(CIO, port = p, host = "0.0.0.0") {
+                    deviceModule(s, r, webHtml, crashLog)
+                }.start(wait = false)
+            } catch (e: Throwable) {
+                Log.e("DroidPost", "start http server on $p failed", e)
+                failures.add("$p 启动失败(${e.javaClass.simpleName})")
+                null
+            }
+            if (candidate != null) {
+                server = candidate
+                ServerStatus.publish(this, p, true, null)
+                updateNotification(
+                    if (p != ServerStatus.DEFAULT_PORT) "端口 $p 已监听（8080 被占用，已自动切换）"
+                    else "端口 $p 已监听"
+                )
+                Log.i("DroidPost", "http server listening on $p")
+                return
+            }
         }
+
+        // 全部候选都失败：明确落状态，App 首页与通知都会看到原因
+        val reason = "所有候选端口均不可用：${failures.joinToString("；")}。" +
+                "请关闭占用 8080 的程序后重新打开 App；设备端上报地址需与通知中的实际端口一致。"
+        ServerStatus.publish(this, ServerStatus.DEFAULT_PORT, false, reason)
+        updateNotification("端口冲突，服务未启动（详见 App 首页）")
+        Log.e("DroidPost", reason)
+    }
+
+    /** 用 SO_REUSEADDR 探测，顺带规避 TIME_WAIT 导致的快速重启误判。 */
+    private fun isPortFree(port: Int): Boolean = try {
+        ServerSocket().use { probe ->
+            probe.reuseAddress = true
+            probe.bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), port))
+            true
+        }
+    } catch (e: Exception) {
+        Log.w("DroidPost", "port $port unavailable: ${e.message}")
+        false
+    }
+
+    /** 前台服务已起来后用同一 ID 更新通知，把真实状态展示出来。 */
+    private fun updateNotification(text: String) {
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTI_ID, buildNotification(text))
+        }.onFailure { Log.e("DroidPost", "update notification failed", it) }
     }
 
     /** 管理页由 assets 提供：零 CDN 依赖，手机热点无外网也能打开 */
@@ -164,7 +227,7 @@ private fun Application.deviceModule(
             call.respondText(webHtml, ContentType.Text.Html)
         }
 
-        /** 无 adb 时取崩溃堆栈：浏览器打开 http://<IP>:8080/api/crashlog */
+        /** 无 adb 时取崩溃堆栈：浏览器打开 http://<IP>:<实际端口>/api/crashlog */
         get("/api/crashlog") {
             call.respondText(
                 JSONObject().put("hasCrash", crashLog.isNotBlank())
@@ -176,7 +239,9 @@ private fun Application.deviceModule(
         get("/health") {
             val body = JSONObject()
                 .put("ok", true)
-                .put("port", DeviceServer.PORT)
+                .put("port", ServerStatus.port)
+                .put("requestedPort", ServerStatus.DEFAULT_PORT)
+                .put("portFallback", ServerStatus.port != ServerStatus.DEFAULT_PORT)
                 .put("ip", localIp())
                 .put("online", registry.online())
                 .put("devices", registry.devices().joinToString(","))
@@ -338,7 +403,8 @@ private fun Application.deviceModule(
                 send(Frame.Text(JSONObject()
                     .put("type", "hello")
                     .put("ip", localIp())
-                    .put("port", DeviceServer.PORT)
+                    .put("port", ServerStatus.port)
+                    .put("portFallback", ServerStatus.port != ServerStatus.DEFAULT_PORT)
                     .put("subscribers", Events.subscriberCount())
                     .toString()))
                 for (frame in incoming) {
