@@ -399,10 +399,12 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + '<div class="card"><div class="card-title">在线设备</div><div id="onlineDevices" class="muted">-</div></div>'
       + '<div class="card">'
       + '<div class="card-title">指令下发 <span class="muted">HTTP → WS 桥接</span></div>'
-      + '<div class="muted" style="margin:6px 0 12px">向已连接设备下发 JSON 指令并等待回执：未连接返回 -2，30s 无回执返回 -3。</div>'
+      + '<div class="muted" style="margin:6px 0 12px">向已连接设备下发 JSON 指令并等待设备回执：'
+      + '如发送 <code>setDoor</code> 会显示设备返回的 <code>setDoorRet</code> 完整 JSON。'
+      + '未连接返回 -2，30s 无回执返回 -3。</div>'
       + '<div class="form">'
       + '<input id="sendSn" placeholder="设备 SN，如 TEST001">'
-      + '<input id="sendBody" class="mono" placeholder=\'{"cmd":"setVolume","volume":5}\'>'
+      + '<input id="sendBody" class="mono" placeholder=\'{"cmd":"setDoor","door":1}\'>'
       + '<button class="btn primary" id="sendBtn">发送</button>'
       + '</div><pre id="sendOut" class="code hidden" style="margin-top:12px"></pre></div>';
     $('#sendBtn').onclick = doSend;
@@ -431,7 +433,15 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     out.textContent = '发送中…';
     var t0 = Date.now();
     var r = await api('POST', '/api/send/' + encodeURIComponent(sn), body);
-    out.textContent = '耗时 ' + (Date.now() - t0) + ' ms\n' + pretty(r.raw);
+    var head = '耗时 ' + (Date.now() - t0) + ' ms\n';
+    if (r.json && r.json.code === 0) {
+      // 直接展示设备返回的 JSON 本体（如 {"cmd":"setDoorRet",...}），不裹管理接口外壳
+      var reply = (r.json.data && typeof r.json.data === 'object') ? r.json.data : r.json;
+      out.textContent = head + '── 设备回执 JSON ──\n' + pretty(reply);
+    } else {
+      // -2 未连接 / -3 超时 / 网络异常：展示完整应答便于排障
+      out.textContent = head + pretty(r.raw);
+    }
   }
 
   // ---------- 记录页（底部自带该端点的响应模板）----------

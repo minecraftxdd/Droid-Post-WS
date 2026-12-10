@@ -253,8 +253,11 @@ private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistr
             val body = readJson(call) ?: JSONObject()
             logEvent("POST", "/api/send/$sn", "request", body.toString())
             when (val result = registry.send(sn, body)) {
-                is SendResult.Ok ->
-                    call.respondText(ok(result.data), ContentType.Application.Json)
+                is SendResult.Ok -> {
+                    val text = ok(result.data)
+                    logEvent("POST", "/api/send/$sn", "response", text)
+                    call.respondText(text, ContentType.Application.Json)
+                }
                 SendResult.NotConnected ->
                     call.respondText(err(Codes.NOT_CONNECTED, "设备 $sn 未连接"), ContentType.Application.Json)
                 SendResult.Timeout ->
@@ -340,11 +343,21 @@ private fun Application.deviceModule(store: DeviceStore, registry: DeviceRegistr
                             sn?.let { registry.touch(it) }
                             send(Frame.Text("""{"cmd":"pong"}"""))
                         }
-                        "response" -> registry.onResponse(msg.optString("from"), msg.optJSONObject("data"))
+                        // 老协议 / 模拟设备回执：{"cmd":"response","from":<id>,"data":{...}}
+                        "response" -> {
+                            registry.onResponse(msg.optString("from"), msg.optJSONObject("data"))
+                            // 兜底：固件整帧就是 response、未携带 from 时，按 SN 关联（前面没命中才会生效）
+                            sn?.let { registry.completeByDevice(it, msg) }
+                        }
                         else -> {
                             sn?.let { registry.touch(it) }
-                            val reply = registry.matchListenTask(msg)
-                            if (reply != null) send(Frame.Text(reply))
+                            // 设备固件回执（如发出 setDoor → 收到 {"cmd":"setDoorRet",...}）：
+                            // 整帧即回执，按设备 SN 关联挂起的 /api/send 请求，把完整 JSON 送回网页。
+                            val handled = sn?.let { registry.completeByDevice(it, msg) } ?: false
+                            if (!handled) {
+                                val reply = registry.matchListenTask(msg)
+                                if (reply != null) send(Frame.Text(reply))
+                            }
                         }
                     }
                 }

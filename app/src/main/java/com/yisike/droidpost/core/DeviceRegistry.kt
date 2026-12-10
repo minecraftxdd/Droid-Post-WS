@@ -32,14 +32,30 @@ class DeviceRegistry(private val scope: CoroutineScope) {
 
     private data class ListenTask(val dataCmd: String, val reply: String)
 
+    /** 一个挂起的 HTTP 下发请求；两种回执协议共用同一份 deferred */
+    private class Pending(
+        val deferred: CompletableDeferred<JSONObject>,
+        val fromId: String,
+        val sn: String,
+        val expectCmd: String
+    )
+
     private val sessions = ConcurrentHashMap<String, Session>()
-    private val pending = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
+    // 老协议 / 模拟设备回执 {"cmd":"response","from":<id>,"data":{...}}：按 from 精确关联
+    private val byId = ConcurrentHashMap<String, Pending>()
+    // 真实设备固件回执 {"cmd":"setDoorRet",...}：整帧即回执，按设备 SN + cmd 关联
+    private val bySn = ConcurrentHashMap<String, Pending>()
     private val tasks = ConcurrentHashMap<String, ListenTask>()
     private var sweepJob: Job? = null
 
+    companion object {
+        // 典型的回执命名后缀，用于与 uploadXxx / reportXxx 等主动上报区分
+        private val REPLY_SUFFIXES = listOf("Ret", "Ack", "Result", "Response", "Rsp")
+    }
+
     fun online(): Int = sessions.size
     fun devices(): List<String> = sessions.keys.toList()
-    fun pendingCount(): Int = pending.size
+    fun pendingCount(): Int = byId.size
 
     fun register(sn: String, ws: DefaultWebSocketServerSession) {
         sessions[sn] = Session(ws)
@@ -53,12 +69,25 @@ class DeviceRegistry(private val scope: CoroutineScope) {
         sessions[sn]?.lastSeen?.set(System.currentTimeMillis())
     }
 
-    /** 下发指令并挂起等回执；未连接返回 -2，30s 无 response 返回 -3 */
+    /**
+     * 下发指令并挂起等回执；未连接返回 -2，30s 无回执返回 -3。
+     * 同一设备同时仅支持一个挂起指令（联调场景一问一答）。
+     *
+     * 兼容两种回执协议：
+     *  - 老协议 / 测试台模拟设备：{"cmd":"response","from":<id>,"data":{...}} → 按 from 关联
+     *  - 真实设备固件：发出 {"cmd":"setDoor",...} 回 {"cmd":"setDoorRet",...}，
+     *    整帧即回执、不带 from → 按设备 SN 关联（completeByDevice）
+     *
+     * 发送帧里的 from 予以保留：若固件会回声 from，仍可走老协议路径。
+     */
     suspend fun send(sn: String, body: JSONObject): SendResult {
         val session = sessions[sn] ?: return SendResult.NotConnected
         val id = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<JSONObject>()
-        pending[id] = deferred
+        val expectCmd = body.optString("cmd").trim()
+        val p = Pending(deferred, id, sn, expectCmd)
+        byId[id] = p
+        bySn[sn] = p
         val frame = JSONObject()
             .put("cmd", "to_device")
             .put("from", id)
@@ -70,13 +99,39 @@ class DeviceRegistry(private val scope: CoroutineScope) {
             val reply = withTimeoutOrNull(RESPONSE_TIMEOUT_MS) { deferred.await() }
             if (reply == null) SendResult.Timeout else SendResult.Ok(reply)
         } finally {
-            pending.remove(id)
+            byId.remove(id)
+            bySn.remove(sn, p)
         }
     }
 
+    /** 老协议回执：{"cmd":"response","from":<id>,"data":{...}} */
     fun onResponse(from: String?, data: JSONObject?) {
         if (from.isNullOrBlank()) return
-        pending.remove(from)?.complete(data ?: JSONObject())
+        val p = byId.remove(from) ?: return
+        p.deferred.complete(data ?: JSONObject())
+        bySn.remove(p.sn, p)
+    }
+
+    /**
+     * 设备固件回执：整帧 JSON 就是响应（如 {"cmd":"setDoorRet",...}）。
+     * 按设备 SN 找到挂起的 HTTP /api/send 请求，把设备返回的完整 JSON 送回网页。
+     * 用 cmd 相关性过滤掉指令等待期间设备主动上报的业务帧，避免误吞。
+     * @return 是否命中挂起请求（命中后 /ws 不再走监听任务）
+     */
+    fun completeByDevice(sn: String, msg: JSONObject): Boolean {
+        val p = bySn[sn] ?: return false
+        val replyCmd = msg.optString("cmd").trim()
+        if (!isReplyFor(p.expectCmd, replyCmd)) return false
+        bySn.remove(sn, p)
+        byId.remove(p.fromId)
+        return p.deferred.complete(msg)
+    }
+
+    private fun isReplyFor(expectCmd: String, replyCmd: String): Boolean {
+        if (expectCmd.isBlank()) return true                        // 指令未带 cmd：有挂起即当回执
+        if (replyCmd.equals(expectCmd + "Ret", ignoreCase = true)) return true
+        if (replyCmd.startsWith(expectCmd, ignoreCase = true)) return true
+        return REPLY_SUFFIXES.any { replyCmd.endsWith(it, ignoreCase = true) }
     }
 
     /** 业务上行命中 data.cmd 时按模板直接回（等价 ws-proxy 监听任务） */
@@ -104,7 +159,7 @@ class DeviceRegistry(private val scope: CoroutineScope) {
         return out
     }
 
-    /** 90s 无 ping 视为掉线（文档 7 / ws-proxy pingTimeout） */
+    /** 90s 无 ping 视为掉线（ws-proxy pingTimeout） */
     fun startSweep() {
         sweepJob?.cancel()
         sweepJob = scope.launch {
@@ -127,8 +182,9 @@ class DeviceRegistry(private val scope: CoroutineScope) {
 
     fun stop() {
         sweepJob?.cancel()
-        pending.values.forEach { it.cancel() }
-        pending.clear()
+        byId.values.forEach { it.deferred.cancel() }
+        byId.clear()
+        bySn.clear()
         sessions.clear()
     }
 }
