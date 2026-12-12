@@ -121,6 +121,8 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
 .logline .m{color:var(--text-secondary)}
 .logline .p{color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .logline .b{color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logline{cursor:pointer}
+.logline:active{background:var(--bg-card-hover)}
 .switch{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);cursor:pointer}
 .hidden{display:none}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;place-items:center;z-index:50;padding:24px}
@@ -309,8 +311,9 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
   .ws-hero-top .light{width:9px;height:9px;border-radius:50%;background:var(--danger)}
   .ws-hero-top.on .light{background:var(--success);box-shadow:0 0 8px var(--success)}
 
-  /* 控制台：三行紧凑排版 */
-  .console{max-height:calc(100vh - 210px)}
+  /* 控制台：三行紧凑排版；注意 m-card 的 overflow:hidden 会覆盖滚动，这里显式恢复 */
+  .console{max-height:calc(100vh - 224px - env(safe-area-inset-bottom));
+    overflow:auto;-webkit-overflow-scrolling:touch}
   .logline{grid-template-columns:auto auto 1fr;gap:2px 8px;padding:9px 12px}
   .logline .t{grid-column:1/2;grid-row:1;font-size:10px}
   .logline .d{grid-column:2/3;grid-row:1}
@@ -495,6 +498,18 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     payloadText = unescapeText(payloadText);
     var meta = { sn: row.sn || '', ts: row.ts, time: fmtTime(row.ts) };
     return JSON.stringify(meta, null, 2) + '\n\n── 上报内容 ──\n' + payloadText;
+  }
+  // 日志详情：控制台一行只显示摘要，点开看完整 body
+  function formatLog(l) {
+    var head = '时间：' + fmtTime(l.ts)
+      + '\n方向：' + (l.dir || '-')
+      + '\n方法：' + (l.method || '-')
+      + '\n路径：' + (l.path || '-');
+    var raw = String(l.body == null ? '' : l.body);
+    var body;
+    try { body = JSON.stringify(JSON.parse(raw), null, 2); }
+    catch (e) { body = unescapeText(raw); }
+    return head + '\n\n── 内容 ──\n' + (body || '（空）');
   }
 
   async function api(method, path, body) {
@@ -873,16 +888,36 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     var lc = $('#mLogCount');
     if (lc) lc.textContent = logLines.length + ' 条';
     if (!logLines.length) { box.innerHTML = '<div class="empty">暂无日志，等待设备上报…</div>'; return; }
-    box.innerHTML = logLines.map(function (l) {
+    var sw = $('#autoScroll');
+    var stick = !sw || sw.checked;
+    if (stick && box.scrollHeight > box.clientHeight) {
+      // 用户翻到上面看历史时，新日志不要把位置拽回底部
+      stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    }
+    var prevTop = box.scrollTop;
+    box.innerHTML = logLines.map(function (l, i) {
       var cls = l.dir === 'request' ? 'req' : (l.dir === 'response' ? 'res' : 'rec');
-      return '<div class="logline ' + cls + '"><span class="t">' + fmtTime(l.ts) + '</span>'
+      return '<div class="logline ' + cls + '" data-i="' + i + '">'
+        + '<span class="t">' + fmtTime(l.ts) + '</span>'
         + '<span class="d">' + esc(l.dir || '') + '</span>'
         + '<span class="m">' + esc(l.method || '') + '</span>'
         + '<span class="p" title="' + esc(l.path || '') + '">' + esc(l.path || '') + '</span>'
         + '<span class="b" title="' + esc(String(l.body || '')) + '">' + esc(String(l.body || '').slice(0, 300)) + '</span></div>';
     }).join('');
-    var sw = $('#autoScroll');
-    if (!sw || sw.checked) box.scrollTop = box.scrollHeight;
+    box.querySelectorAll('.logline').forEach(function (el) {
+      el.onclick = function () {
+        var l = logLines[+el.getAttribute('data-i')];
+        if (l) openLogSheet(l);
+      };
+    });
+    if (stick) box.scrollTop = box.scrollHeight;
+    else box.scrollTop = prevTop;
+  }
+  function openLogSheet(l) {
+    showSheet('日志详情 · ' + (l.dir || 'log'), formatLog(l),
+      '<button class="btn primary" id="sheetClose">关闭</button>');
+    var btn = $('#sheetClose');
+    if (btn) btn.onclick = closeSheet;
   }
   function appendLog(l) {
     logLines.push(l);
@@ -1156,6 +1191,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + '<span class="muted" id="mLogCount" style="margin-left:auto;font-size:11px"></span>'
       + '<button class="btn sm" id="btnLogClear">清屏</button>'
       + '</div></div>'
+      + '<div class="m-hint" style="padding:0 2px">点任意日志查看完整内容；日志框可上下滑动</div>'
       + '<div class="m-card console" id="consoleBox"></div>'
       + '</div>';
     $('#btnLogClear').onclick = function () { logLines = []; paintConsole(); };
