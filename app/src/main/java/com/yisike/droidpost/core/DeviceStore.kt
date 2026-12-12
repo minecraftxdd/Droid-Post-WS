@@ -68,6 +68,16 @@ class DeviceStore(context: Context) {
         return arr
     }
 
+    /** 各类记录条数：管理页一次拉全，只返回数字不返回内容（未产生记录的类型也返回 0） */
+    fun recordCounts(): JSONObject {
+        val out = JSONObject()
+        REPORT_ENDPOINTS.forEach { (_, type) ->
+            val q = recordQueues[type]
+            out.put(type, if (q == null) 0 else synchronized(q) { q.size })
+        }
+        return out
+    }
+
     fun recordCount(): Int = recordQueues.values.sumOf { it.size }
 
     /** 清空某类记录（对齐 http-web 的 DELETE /api/records/:type） */

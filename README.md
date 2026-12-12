@@ -35,7 +35,7 @@
 | 控制台 | 实时请求 / 响应日志流，服务端缓存最近 200 条 |
 | 设备与指令 | 设备 token 配置、监听任务管理 |
 | 实时通道 | `WS /events` 广播，断线 3 秒重连；WS 不可用时 6 秒轮询兜底 |
-| 移动端适配 | 手机窄屏表格自动改卡片式，操作按钮始终可见；支持深浅主题切换 |
+| 移动端适配 | 手机端改为底部三 tab（HTTP / WebSocket / 我的）的小程序式布局：HTTP 页一行一个上报端点并实时显示条数，点进查看记录与模板；桌面宽屏仍保留左侧栏；支持深浅主题 |
 
 ### 2.2 设备上报端点（HTTP）
 
@@ -90,6 +90,7 @@
 | GET / POST | `/api/templates` | 查询 / 修改响应模板（`body` 留空恢复默认） |
 | GET / POST | `/api/devices` | 查询 / 配置设备 token |
 | DELETE | `/api/devices/{sn}` | 清除指定设备的 token |
+| GET | `/api/records/counts` | 各类记录条数（一次拉全，仅数字，不返回记录内容） |
 | GET | `/api/records/{type}` | 按类型查询记录（字符串数组，每项为 JSON 文本） |
 | DELETE | `/api/records/{type}` | 清空某类记录 |
 | DELETE | `/api/records/{type}/single` | 按 `ts` 删除单条记录 |

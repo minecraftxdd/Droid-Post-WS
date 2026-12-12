@@ -309,6 +309,10 @@ private fun Application.deviceModule(
         }
 
         // ---- 记录查询 / 清空 / 单条删除（对齐 http-web 的记录管理）----
+        /** 各类记录条数（管理页 HTTP 列表实时角标；只返回计数，不返回记录内容） */
+        get("/api/records/counts") {
+            call.respondText(store.recordCounts().toString(), ContentType.Application.Json)
+        }
         get("/api/records/{type}") {
             val type = call.parameters["type"] ?: ""
             val arr = store.records(type)

@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Droid-Post · 手机预览台</title>
+<style>
+:root{
+  --bg:#0b0d13;--panel:#11141d;--panel2:#0d1017;--line:#232838;--line2:#1a1e2b;
+  --text:#e6e8f2;--muted:#8a90a6;--faint:#5b6178;
+  --accent:#6c5ce7;--accent-soft:rgba(108,92,231,.16);--ok:#00b894;--warn:#fdcb6e;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;background:var(--bg);color:var(--text);
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+
+/* ---------- 左侧控制面板 ---------- */
+.panel{width:304px;flex:0 0 304px;background:var(--panel);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;min-height:0}
+.panel-scroll{flex:1;overflow:auto;padding:18px 18px 8px;display:flex;flex-direction:column;gap:20px}
+.brand{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.brand .mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(145deg,#7d6ff0,#5a4bd6);
+  display:grid;place-items:center;font-weight:700;color:#fff;font-size:14px;box-shadow:0 4px 14px rgba(108,92,231,.45)}
+.brand b{display:block;font-size:13px;letter-spacing:.2px}
+.brand small{color:var(--muted);font-size:11px}
+.group>label{display:block;font-size:10px;letter-spacing:1.1px;color:var(--faint);
+  text-transform:uppercase;margin-bottom:9px;font-weight:600}
+.hint{color:var(--faint);font-size:11px;line-height:1.6;margin-top:7px}
+
+select{width:100%;appearance:none;background:var(--panel2);color:var(--text);
+  border:1px solid var(--line);border-radius:9px;padding:9px 30px 9px 11px;font:inherit;font-size:12.5px;outline:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 16px) 52%,calc(100% - 11px) 52%;
+  background-size:5px 5px,5px 5px;background-repeat:no-repeat;cursor:pointer}
+select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+optgroup{color:var(--faint);font-size:11px}
+option{color:var(--text);background:var(--panel2)}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{background:var(--panel2);border:1px solid var(--line);color:var(--muted);
+  padding:6px 10px;border-radius:999px;font:inherit;font-size:12px;cursor:pointer;transition:.15s}
+.chips button:hover{color:var(--text);border-color:#333a52}
+.chips button.on{background:var(--accent-soft);border-color:var(--accent);color:#fff}
+
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px 12px;cursor:pointer;
+  transition:.15s}
+.toggle:hover{border-color:#333a52}
+.toggle.on{border-color:var(--accent);background:var(--accent-soft)}
+.toggle .txt{display:flex;flex-direction:column;gap:2px}
+.toggle .txt b{font-size:12.5px;font-weight:600}
+.toggle .txt span{font-size:11px;color:var(--muted)}
+.switch{position:relative;width:38px;height:22px;flex:none;border-radius:999px;background:#2a2f42;transition:.18s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;
+  background:#fff;transition:.18s}
+.toggle.on .switch{background:var(--accent)}
+.toggle.on .switch::after{left:19px}
+
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;
+  padding:9px 12px;font:inherit;font-size:12.5px;cursor:pointer;transition:.15s;text-align:center;text-decoration:none;display:block}
+.btn:hover{border-color:var(--accent);color:#fff}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:hover{background:#7d6ff0}
+.row{display:flex;gap:8px}
+.row .btn{flex:1}
+
+/* 标注列表 */
+.anno-list{display:flex;flex-direction:column;gap:7px;margin-top:9px;max-height:280px;overflow:auto}
+.anno{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 10px}
+.anno .sel{font:11px/1.45 ui-monospace,Consolas,monospace;color:#b9b3ff;word-break:break-all}
+.anno .meta{font-size:10.5px;color:var(--faint);margin-top:4px;display:flex;gap:8px;flex-wrap:wrap}
+.anno .acts{display:flex;gap:6px;margin-top:7px}
+.anno .acts button{flex:1;background:transparent;border:1px solid var(--line);color:var(--muted);
+  border-radius:6px;padding:4px 6px;font:inherit;font-size:11px;cursor:pointer}
+.anno .acts button:hover{color:#fff;border-color:var(--accent)}
+.empty-anno{color:var(--faint);font-size:11.5px;padding:14px;text-align:center;
+  border:1px dashed var(--line);border-radius:9px;margin-top:9px}
+
+.panel-foot{border-top:1px solid var(--line);padding:11px 18px;font-size:10.5px;color:var(--faint);line-height:1.7}
+.panel-foot code{color:var(--muted);font-family:ui-monospace,Consolas,monospace}
+
+/* ---------- 舞台 ---------- */
+.stage{flex:1;min-width:0;position:relative;overflow:auto;display:flex;padding:26px;
+  background:radial-gradient(900px 520px at 50% -8%,rgba(108,92,231,.13),transparent 62%),
+             radial-gradient(700px 400px at 90% 110%,rgba(0,184,148,.05),transparent 60%),var(--bg)}
+.stage::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.35;
+  background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),
+                   linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);
+  background-size:32px 32px;mask:radial-gradient(70% 60% at 50% 40%,#000,transparent)}
+.viewport{position:relative;margin:auto;flex:none}
+.device{position:absolute;top:0;left:0;transform-origin:top left;overflow:hidden;background:#0f1117}
+.device.phone{border-radius:42px;box-shadow:0 0 0 11px #05060a,0 0 0 12px #2d3348,0 34px 80px rgba(0,0,0,.62)}
+.device.desktop{border-radius:12px;box-shadow:0 0 0 1px #2d3348,0 24px 70px rgba(0,0,0,.55)}
+.device iframe{display:block;width:100%;height:100%;border:0;background:#0f1117}
+.device.phone iframe{border-radius:31px}
+
+.stage-badge{position:fixed;right:20px;bottom:18px;z-index:5;display:flex;align-items:center;gap:8px;
+  background:rgba(17,20,29,.82);border:1px solid var(--line);border-radius:999px;
+  padding:7px 13px;font-size:11.5px;color:var(--muted);backdrop-filter:blur(8px);pointer-events:none}
+.stage-badge b{color:var(--text);font-weight:600}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+</style>
+</head>
+<body>
+
+<aside class="panel">
+  <div class="brand">
+    <div class="mark">D</div>
+    <div><b>手机预览台</b><small>Droid-Post · 管理页 UI</small></div>
+  </div>
+
+  <div class="panel-scroll">
+    <div class="group">
+      <label>页面</label>
+      <select id="pageSel"></select>
+      <div class="hint">共 20 个页面。切换时手机壳里会自动点对应的侧栏菜单项。</div>
+    </div>
+
+    <div class="group">
+      <label>设备尺寸</label>
+      <div class="chips" id="sizeChips"></div>
+      <div class="hint">iframe 视口宽度 = 真机宽度，媒体查询效果和手机浏览器一致；窗口变小时自动缩放。</div>
+    </div>
+
+    <div class="group">
+      <label>主题</label>
+      <div class="chips">
+        <button data-theme="dark" id="themeDark">深色</button>
+        <button data-theme="light" id="themeLight">浅色</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <label>标注模式</label>
+      <div class="toggle" id="annoToggle">
+        <span class="txt"><b>指哪改哪</b><span>悬停高亮 · 点击选中元素</span></span>
+        <span class="switch"></span>
+      </div>
+      <div id="annoList"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="annoClear">清空标注</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <label>操作</label>
+      <button class="btn primary" id="reload">重新加载页面</button>
+      <a class="btn" href="/app/" target="_blank" style="margin-top:8px">在新标签打开真实页面</a>
+    </div>
+  </div>
+
+  <div class="panel-foot">
+    mock 数据在内存中，重启 <code>serve.mjs</code> 即重置。<br>
+    改完 <code>index.html</code> 后点「重新加载页面」。
+  </div>
+</aside>
+
+<main class="stage" id="stage">
+  <div class="viewport" id="viewport">
+    <div class="device phone" id="device">
+      <iframe id="app" src="/app/" title="管理页预览"></iframe>
+    </div>
+  </div>
+</main>
+
+<div class="stage-badge"><span class="dot"></span><b id="badgeSize">iPhone 14</b><span>·</span><b id="badgePage">服务概览</b></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (s) { return document.querySelector(s); };
+
+  var PRESETS = [
+    { id: 'iphone-se', label: 'iPhone SE', w: 375, h: 667, mobile: true },
+    { id: 'iphone14', label: 'iPhone 14', w: 390, h: 844, mobile: true },
+    { id: 'pixel7', label: 'Pixel 7', w: 412, h: 915, mobile: true },
+    { id: 'android360', label: '安卓小屏 360', w: 360, h: 800, mobile: true },
+    { id: 'ipad', label: 'iPad 768', w: 768, h: 1024, mobile: true },
+    { id: 'desktop', label: '桌面 1280', w: 1280, h: 800, mobile: false }
+  ];
+
+  var NAV = [
+    ['概览', [['dashboard', '服务概览']]],
+    ['数据记录', [['face', '识别记录'], ['stranger', '陌生人'], ['visit', '人证记录'], ['recognition', '在线比对'], ['verify', '在线验证']]],
+    ['录入管理', [['enroll', '录入结果'], ['addFace', '自定义编号'], ['qrcode', '二维码在线'], ['clientRecord', '二维码离线'], ['doorbell', '门铃触发']]],
+    ['设备同步', [['userUpdate', '用户信息'], ['uploadFace', '人员同步'], ['location', '位置上报'], ['passwordVerify', '密码验证'], ['webQrcode', '访客入口']]],
+    ['系统', [['console', '控制台'], ['devices', '设备与指令']]]
+  ];
+  var PAGE_LABEL = {};
+  NAV.forEach(function (g) { g[1].forEach(function (it) { PAGE_LABEL[it[0]] = it[1]; }); });
+
+  var app = $('#app');
+  var stage = $('#stage');
+  var viewport = $('#viewport');
+  var device = $('#device');
+  var pageSel = $('#pageSel');
+  var annoList = $('#annoList');
+  var annoToggle = $('#annoToggle');
+  var sizeChips = $('#sizeChips');
+
+  var curSize = localStorage.getItem('dpx.size') || 'iphone14';
+  var currentPage = localStorage.getItem('dpx.page') || 'dashboard';
+  var annoOn = localStorage.getItem('dpx.anno') === '1';
+  var curTheme = 'dark';
+  var annos = [];
+  try { annos = JSON.parse(localStorage.getItem('dpx.annos') || '[]') || []; } catch (e) { annos = []; }
+
+  // ---------- 尺寸 ----------
+  PRESETS.forEach(function (p) {
+    var b = document.createElement('button');
+    b.textContent = p.label;
+    b.dataset.id = p.id;
+    b.onclick = function () {
+      curSize = p.id;
+      localStorage.setItem('dpx.size', curSize);
+      syncSizes();
+      fit();
+    };
+    sizeChips.appendChild(b);
+  });
+  function syncSizes() {
+    Array.prototype.forEach.call(sizeChips.children, function (b) {
+      b.classList.toggle('on', b.dataset.id === curSize);
+    });
+    var p = preset();
+    $('#badgeSize').textContent = p.label + ' · ' + p.w + '×' + p.h;
+  }
+  function preset() {
+    return PRESETS.filter(function (p) { return p.id === curSize; })[0] || PRESETS[1];
+  }
+  function fit() {
+    var p = preset();
+    var availW = Math.max(160, stage.clientWidth - 56);
+    var availH = Math.max(160, stage.clientHeight - 56);
+    var scale = Math.min(1, availW / p.w, availH / p.h);
+    viewport.style.width = Math.round(p.w * scale) + 'px';
+    viewport.style.height = Math.round(p.h * scale) + 'px';
+    device.style.width = p.w + 'px';
+    device.style.height = p.h + 'px';
+    device.style.transform = 'scale(' + scale + ')';
+    device.classList.toggle('desktop', !p.mobile);
+    device.classList.toggle('phone', p.mobile);
+  }
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(stage);
+  window.addEventListener('resize', fit);
+
+  // ---------- 页面选择 ----------
+  NAV.forEach(function (g) {
+    var og = document.createElement('optgroup');
+    og.label = g[0];
+    g[1].forEach(function (it) {
+      var o = document.createElement('option');
+      o.value = it[0];
+      o.textContent = '  ' + it[1];
+      og.appendChild(o);
+    });
+    pageSel.appendChild(og);
+  });
+  pageSel.value = currentPage;
+  pageSel.onchange = function () { gotoPage(pageSel.value); };
+
+  function appDoc() { try { return app.contentDocument; } catch (e) { return null; } }
+  function clickInApp(el) {
+    var d = appDoc();
+    if (!el) return;
+    if (d) d.__dpxAllow = true;
+    try { el.click(); } finally { if (d) d.__dpxAllow = false; }
+  }
+  function gotoPage(id) {
+    currentPage = id;
+    localStorage.setItem('dpx.page', id);
+    pageSel.value = id;
+    $('#badgePage').textContent = PAGE_LABEL[id] || id;
+    var d = appDoc();
+    if (!d) return;
+    var b = d.querySelector('.nav-item[data-tab="' + id + '"]');
+    if (b) clickInApp(b);
+  }
+
+  // ---------- 主题 ----------
+  function markTheme() {
+    $('#themeDark').classList.toggle('on', curTheme !== 'light');
+    $('#themeLight').classList.toggle('on', curTheme === 'light');
+  }
+  function setTheme(t) {
+    var d = appDoc();
+    if (d) {
+      var cur = d.documentElement.getAttribute('data-theme') || 'dark';
+      if (cur !== t) {
+        var btn = d.querySelector('#themeBtn');
+        if (btn) clickInApp(btn);
+      }
+      curTheme = d.documentElement.getAttribute('data-theme') || 'dark';
+    } else {
+      curTheme = t;
+    }
+    markTheme();
+  }
+  $('#themeDark').onclick = function () { setTheme('dark'); };
+  $('#themeLight').onclick = function () { setTheme('light'); };
+
+  // ---------- 标注模式 ----------
+  function syncAnnoUI() {
+    annoToggle.classList.toggle('on', annoOn);
+  }
+  annoToggle.onclick = function () {
+    annoOn = !annoOn;
+    localStorage.setItem('dpx.anno', annoOn ? '1' : '0');
+    syncAnnoUI();
+    var d = appDoc();
+    if (d) {
+      d.documentElement.classList.toggle('dpx-cursor', annoOn);
+      if (!annoOn && d.__dpxClear) d.__dpxClear();
+    }
+  };
+
+  function selectorOf(el) {
+    var doc = el.ownerDocument;
+    var parts = [];
+    var node = el;
+    while (node && node.nodeType === 1 && node !== doc.body && node !== doc.documentElement) {
+      if (node.id) { parts.unshift('#' + node.id); return parts.join(' > '); }
+      var tag = node.tagName.toLowerCase();
+      var cls = Array.prototype.filter.call(node.classList, function (c) { return !/^dpx/.test(c); }).slice(0, 2);
+      if (cls.length) tag += '.' + cls.join('.');
+      var par = node.parentElement;
+      if (par) {
+        var same = Array.prototype.filter.call(par.children, function (c) { return c.tagName === node.tagName; });
+        if (same.length > 1) tag += ':nth-of-type(' + (same.indexOf(node) + 1) + ')';
+      }
+      parts.unshift(tag);
+      node = par;
+    }
+    return parts.join(' > ');
+  }
+
+  function injectAnnotation() {
+    var d = appDoc();
+    var w = app.contentWindow;
+    if (!d || !d.body) return;
+    if (d.__dpx) {
+      d.documentElement.classList.toggle('dpx-cursor', annoOn);
+      return;
+    }
+    d.__dpx = true;
+
+    var st = d.createElement('style');
+    st.textContent =
+      '#dpx-box{position:fixed;pointer-events:none;z-index:2147483000;border:1.5px solid #6c5ce7;' +
+      'background:rgba(108,92,231,.14);border-radius:3px;display:none;transition:all .06s linear}' +
+      '#dpx-label{position:fixed;pointer-events:none;z-index:2147483001;background:#6c5ce7;color:#fff;' +
+      'font:11px/1.45 ui-monospace,Consolas,monospace;padding:2px 6px;border-radius:4px;display:none;' +
+      'white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.45)}' +
+      'html.dpx-cursor,html.dpx-cursor *{cursor:crosshair !important}';
+    d.head.appendChild(st);
+
+    var box = d.createElement('div'); box.id = 'dpx-box';
+    var label = d.createElement('div'); label.id = 'dpx-label';
+    d.body.appendChild(box); d.body.appendChild(label);
+
+    var hovered = null;
+
+    function nameOf(el) {
+      var s = el.tagName.toLowerCase();
+      if (el.id) s += '#' + el.id;
+      var cls = Array.prototype.filter.call(el.classList, function (c) { return !/^dpx/.test(c); }).slice(0, 2);
+      if (cls.length) s += '.' + cls.join('.');
+      return s;
+    }
+    function paint(el) {
+      if (!el || el === d.body || el === d.documentElement || el.id === 'dpx-box' || el.id === 'dpx-label') {
+        clear(); return;
+      }
+      var r = el.getBoundingClientRect();
+      box.style.display = 'block';
+      box.style.left = r.left + 'px';
+      box.style.top = r.top + 'px';
+      box.style.width = r.width + 'px';
+      box.style.height = r.height + 'px';
+      label.textContent = nameOf(el) + '  ' + Math.round(r.width) + '×' + Math.round(r.height);
+      label.style.display = 'block';
+      var top = r.top - 21;
+      if (top < 2) top = r.top + 3;
+      label.style.left = Math.max(2, Math.min(r.left, d.documentElement.clientWidth - label.offsetWidth - 4)) + 'px';
+      label.style.top = top + 'px';
+    }
+    function clear() {
+      box.style.display = 'none';
+      label.style.display = 'none';
+    }
+
+    d.addEventListener('mousemove', function (e) {
+      if (!annoOn) return;
+      var t = e.target;
+      if (t && t.nodeType === 1) { hovered = t; paint(t); }
+    }, true);
+    d.addEventListener('mouseleave', clear, true);
+    d.addEventListener('scroll', function () { if (hovered && annoOn) paint(hovered); }, true);
+
+    d.addEventListener('click', function (e) {
+      if (!annoOn) return;
+      var t = e.target;
+      var nav = t && t.closest ? t.closest('.nav-item') : null;
+      if (nav && !d.__dpxAllow) {
+        // 标注模式下不允许误切页面
+      }
+      if (d.__dpxAllow) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var el = t && t.nodeType === 1 ? t : (t && t.parentElement);
+      if (!el || el === d.body) return;
+      var r = el.getBoundingClientRect();
+      var info = {
+        selector: selectorOf(el),
+        tag: el.tagName.toLowerCase(),
+        cls: Array.prototype.filter.call(el.classList, function (c) { return !/^dpx/.test(c); }).join(' '),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        text: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80)
+      };
+      try { parent.postMessage({ source: 'dpx', type: 'pick', info: info }, '*'); } catch (err) {}
+      paint(el);
+      setTimeout(clear, 650);
+    }, true);
+
+    // 页内自己点侧栏切页时，同步下拉框
+    d.addEventListener('click', function (e) {
+      var n = e.target && e.target.closest ? e.target.closest('.nav-item') : null;
+      if (!n) return;
+      var id = n.getAttribute('data-tab');
+      if (!id) return;
+      currentPage = id;
+      localStorage.setItem('dpx.page', id);
+      pageSel.value = id;
+      $('#badgePage').textContent = PAGE_LABEL[id] || id;
+    }, false);
+
+    w.addEventListener('message', function (e) {
+      var data = e.data || {};
+      if (data.source !== 'dpx-shell' || data.type !== 'locate') return;
+      var el = d.querySelector(data.selector);
+      if (!el) return;
+      try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) { el.scrollIntoView(); }
+      paint(el);
+      setTimeout(clear, 1800);
+    });
+
+    d.__dpxClear = clear;
+    d.documentElement.classList.toggle('dpx-cursor', annoOn);
+  }
+
+  // ---------- 标注列表 ----------
+  function post(info) { return function () { try { app.contentWindow.postMessage({ source: 'dpx-shell', type: 'locate', selector: info.selector }, '*'); } catch (e) {} }; }
+
+  function renderAnnos() {
+    annoList.innerHTML = '';
+    if (!annos.length) {
+      var e = document.createElement('div');
+      e.className = 'empty-anno';
+      e.textContent = '还没有选中元素；开启上方「指哪改哪」后点页面里的任意位置。';
+      annoList.appendChild(e);
+      return;
+    }
+    annos.forEach(function (info, i) {
+      var card = document.createElement('div');
+      card.className = 'anno';
+
+      var sel = document.createElement('div');
+      sel.className = 'sel';
+      sel.textContent = info.selector;
+      card.appendChild(sel);
+
+      var meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = info.tag + ' · ' + info.w + '×' + info.h + (info.text ? ' · ' + info.text.slice(0, 28) : '');
+      card.appendChild(meta);
+
+      var acts = document.createElement('div');
+      acts.className = 'acts';
+
+      var locate = document.createElement('button');
+      locate.textContent = '定位';
+      locate.onclick = post(info);
+      acts.appendChild(locate);
+
+      var copy = document.createElement('button');
+      copy.textContent = '复制选择器';
+      copy.onclick = function () {
+        var done = function () { copy.textContent = '已复制'; setTimeout(function () { copy.textContent = '复制选择器'; }, 1200); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(info.selector).then(done, function () { done(); });
+        } else done();
+      };
+      acts.appendChild(copy);
+
+      var del = document.createElement('button');
+      del.textContent = '移除';
+      del.onclick = function () {
+        annos.splice(i, 1);
+        localStorage.setItem('dpx.annos', JSON.stringify(annos));
+        renderAnnos();
+      };
+      acts.appendChild(del);
+
+      card.appendChild(acts);
+      annoList.appendChild(card);
+    });
+  }
+
+  window.addEventListener('message', function (e) {
+    var data = e.data || {};
+    if (data.source !== 'dpx' || data.type !== 'pick' || !data.info) return;
+    var dupe = annos.some(function (a) { return a.selector === data.info.selector; });
+    if (dupe) return;
+    annos.unshift(data.info);
+    if (annos.length > 40) annos.length = 40;
+    localStorage.setItem('dpx.annos', JSON.stringify(annos));
+    renderAnnos();
+  });
+
+  $('#annoClear').onclick = function () {
+    annos = [];
+    localStorage.setItem('dpx.annos', '[]');
+    renderAnnos();
+  };
+
+  // ---------- 加载 / 重载 ----------
+  function onLoaded() {
+    var d = appDoc();
+    injectAnnotation();
+    if (d) {
+      curTheme = d.documentElement.getAttribute('data-theme') || 'dark';
+      markTheme();
+      if (currentPage && currentPage !== 'dashboard') {
+        var b = d.querySelector('.nav-item[data-tab="' + currentPage + '"]');
+        if (b) clickInApp(b);
+      } else if (currentPage === 'dashboard') {
+        $('#badgePage').textContent = PAGE_LABEL.dashboard;
+      }
+    }
+  }
+  app.addEventListener('load', onLoaded);
+
+  $('#reload').onclick = function () {
+    try { app.contentWindow.location.reload(); } catch (e) { app.src = '/app/'; }
+  };
+
+  // ---------- 启动 ----------
+  syncSizes();
+  syncAnnoUI();
+  markTheme();
+  renderAnnos();
+  $('#badgePage').textContent = PAGE_LABEL[currentPage] || currentPage;
+  fit();
+  // 首屏 iframe 可能已 load 完
+  setTimeout(function () { if (appDoc() && appDoc().readyState === 'complete') onLoaded(); }, 300);
+  setTimeout(fit, 50);
+})();
+</script>
+</body>
+</html>
