@@ -459,6 +459,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>',
     sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></svg>',
+    doc: '<svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v5h4"/><path d="M10 13h5M10 17h5"/></svg>',
     chev: '<svg class="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>'
   };
 
@@ -904,6 +905,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     setAddr(r.json.ip, r.json.port, r.json.portFallback);
     if (currentTab === 'dashboard') paintDashboard(r.json);
     paintMobileHealth();
+    paintNativeInfo();
   }
 
   // ---------- 实时事件 ----------
@@ -1019,6 +1021,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       else { $('#pageTitle').textContent = 'WebSocket'; renderWsMenu(); }
     } else {
       if (r.a === 'console') { $('#pageTitle').textContent = '实时控制台'; renderMobileConsole(); }
+      else if (r.a === 'info') { $('#pageTitle').textContent = '本机信息'; renderNativeInfo(); }
       else if (r.a === 'tokens') { $('#pageTitle').textContent = '设备 Token'; renderMobileTokens(); }
       else if (r.a === 'about') { $('#pageTitle').textContent = '关于'; renderMobileAbout(); }
       else { $('#pageTitle').textContent = '我的'; renderMe(); }
@@ -1194,6 +1197,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + '<div class="m-card">'
       + mRow('me/console', '实时控制台', '请求 / 响应 / 记录日志流', ICON.console, logLines.length || '')
       + mRow('me/tokens', '设备 Token', '为指定 SN 开启签名校验', ICON.key)
+      + mRow('me/info', '本机信息', '运行状态、服务地址与崩溃日志', ICON.doc)
       + '<button class="m-row" id="themeRow">'
       + '<span class="ico">' + (isLight ? ICON.sun : ICON.moon) + '</span>'
       + '<span class="body"><span class="t">深色模式</span>'
@@ -1253,6 +1257,94 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       if (ok) { $('#lsId').value = ''; $('#lsCmd').value = ''; loadDevices(); }
     };
     loadDevices();
+  }
+
+  function renderNativeInfo() {
+    $('#content').innerHTML = '<div class="m-page">'
+      + '<div class="m-card pad ws-hero">'
+      + '<div class="ws-hero-top on" id="infoTop"><span class="light"></span>'
+      + '<b id="infoState">运行中</b></div>'
+      + '<div class="muted" id="infoSince" style="font-size:11.5px">-</div>'
+      + '</div>'
+      + '<div class="m-group-t">服务地址</div>'
+      + '<div class="m-card pad">'
+      + '<div class="muted" style="font-size:11px">HTTP</div>'
+      + '<div class="m-addr" id="infoHttp">-</div>'
+      + '<div class="muted" style="font-size:11px;margin-top:10px">WebSocket</div>'
+      + '<div class="m-addr" id="infoWs">-</div>'
+      + '</div>'
+      + '<div class="m-group-t">运行数据</div>'
+      + '<div class="m-card"><div class="m-stats">'
+      + '<div class="m-stat"><b id="infoOnline">-</b><span>在线设备</span></div>'
+      + '<div class="m-stat"><b id="infoRecords">-</b><span>记录总数</span></div>'
+      + '<div class="m-stat"><b id="infoSubs">-</b><span>实时订阅</span></div>'
+      + '</div></div>'
+      + '<div class="m-group-t">管理接口</div>'
+      + '<div class="m-card">'
+      + mStatic('上报端点', '15 个，见 HTTP 页')
+      + mStatic('GET /health', '存活探针，返回真实端口')
+      + mStatic('POST /api/send/{sn}', '指令桥接，等待设备回执')
+      + mStatic('GET / POST /api/templates', '响应模板')
+      + mStatic('GET / POST /api/listen', '监听任务')
+      + '</div>'
+      + '<div id="infoWarn"></div>'
+      + '<div id="infoCrash"></div>'
+      + '<div class="m-hint" style="text-align:center;padding:6px 0 0">状态以通知栏为准；重新进入本页可刷新</div>'
+      + '</div>';
+    paintNativeInfo();
+    loadCrashLog();
+    refreshHealth();
+  }
+
+  function paintNativeInfo() {
+    if (!health) return;
+    var set = function (id, v) {
+      var el = document.getElementById(id);
+      if (el && v != null) el.textContent = v;
+    };
+    set('infoState', '运行中（端口 ' + health.port + '）');
+    var top = document.getElementById('infoTop');
+    if (top) top.classList.add('on');
+    set('infoSince', health.since ? '启动于 ' + fmtTime(health.since) : '服务运行中');
+    var base = health.ip + ':' + health.port;
+    set('infoHttp', 'http://' + base);
+    set('infoWs', 'ws://' + base + '/ws');
+    set('infoOnline', health.online);
+    set('infoRecords', health.records);
+    set('infoSubs', health.subscribers);
+
+    var warn = document.getElementById('infoWarn');
+    if (warn) {
+      var html = '';
+      if (health.portFallback) {
+        html += '<div class="m-card pad" style="border-color:var(--warning)">'
+          + '<b style="color:var(--warning);font-size:13px">8080 被占用，已自动切换到 '
+          + health.port + '</b>'
+          + '<div class="muted" style="font-size:12px;margin-top:6px">设备端上报地址必须同步改成 '
+          + health.port + '，否则设备会全部离线。</div></div>';
+      }
+      if (health.error) {
+        html += '<div class="m-card pad" style="border-color:var(--danger)">'
+          + '<b style="color:var(--danger);font-size:13px">启动异常</b>'
+          + '<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.6;word-break:break-all">'
+          + esc(health.error) + '</div></div>';
+      }
+      warn.innerHTML = html;
+    }
+  }
+
+  async function loadCrashLog() {
+    var box = $('#infoCrash');
+    if (!box) return;
+    var r = await api('GET', '/api/crashlog');
+    if (!$('#infoCrash')) return;
+    if (!r.json || !r.json.hasCrash) {
+      box.innerHTML = '<div class="m-group-t">崩溃日志</div><div class="m-card pad">'
+        + '<div class="muted" style="font-size:12px">暂无崩溃记录</div></div>';
+      return;
+    }
+    box.innerHTML = '<div class="m-group-t">最近一次崩溃</div><div class="m-card pad">'
+      + '<pre class="code" style="margin:0;max-height:300px">' + esc(r.json.stack || '') + '</pre></div>';
   }
 
   function renderMobileAbout() {

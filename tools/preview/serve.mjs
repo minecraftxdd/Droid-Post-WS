@@ -48,8 +48,10 @@ const TYPE_META = {
 };
 const TYPES = Object.keys(TYPE_META);
 
-const PEOPLE = [
-  ['P1024', '张伟'], ['P2087', '王强'], ['P2090', '赵敏'], ['P3112', '李娜'],
+/** 固定启动时间，保证「本机信息」里的启动时刻不随刷新漂移 */
+const STARTED_AT = Date.now() - 37 * 60 * 1000;
+
+const PEOPLE = [['P1024', '张伟'], ['P2087', '王强'], ['P2090', '赵敏'], ['P3112', '李娜'],
   ['P3320', '陈晨'], ['P3550', '刘洋'], ['P3601', '周敏'], ['P3777', '孙浩']
 ];
 const SNS = ['FACE001', 'GATE-A02', 'TEST001', 'HQ-DOOR-01'];
@@ -199,6 +201,10 @@ const server = createServer(async (req, res) => {
   }
   if (p === '/favicon.ico') return send(res, 204, '');
 
+  if (method === 'GET' && p === '/api/crashlog') {
+    return json(res, 200, { hasCrash: false, stack: '' });
+  }
+
   if (method === 'GET' && p === '/api/records/counts') {
     const out = {};
     TYPES.forEach((t) => { out[t] = (records.get(t) || []).length; });
@@ -214,6 +220,9 @@ const server = createServer(async (req, res) => {
       online: 2,
       records: total,
       subscribers: clients.size,
+      pending: 0,
+      error: '',
+      since: STARTED_AT,
       devices: 'FACE001, HQ-DOOR-01'
     });
   }

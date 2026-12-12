@@ -144,11 +144,11 @@ class DeviceServer : Service() {
             }
         }
 
-        // 全部候选都失败：明确落状态，App 首页与通知都会看到原因
+        // 全部候选都失败：明确落状态，App 启动页与通知都会看到原因
         val reason = "所有候选端口均不可用：${failures.joinToString("；")}。" +
                 "请关闭占用 8080 的程序后重新打开 App；设备端上报地址需与通知中的实际端口一致。"
         ServerStatus.publish(this, ServerStatus.DEFAULT_PORT, false, reason)
-        updateNotification("端口冲突，服务未启动（详见 App 首页）")
+        updateNotification("端口冲突，服务未启动（详见 App 启动页）")
         Log.e("DroidPost", reason)
     }
 
@@ -248,6 +248,8 @@ private fun Application.deviceModule(
                 .put("pending", registry.pendingCount())
                 .put("records", store.recordCount())
                 .put("subscribers", Events.subscriberCount())
+                .put("error", ServerStatus.error ?: "")
+                .put("since", ServerStatus.ts)
                 .toString()
             call.respondText(body, ContentType.Application.Json)
         }

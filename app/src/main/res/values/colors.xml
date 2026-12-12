@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与 assets/web/index.html 的深色主题保持一致 -->
+    <color name="bg_app">#0F1117</color>
+    <color name="bg_card">#1A1D2E</color>
+    <color name="bg_elevated">#1E2133</color>
+    <color name="border">#2A2D3E</color>
+    <color name="text_primary">#E4E6F0</color>
+    <color name="text_secondary">#8B8FA3</color>
+    <color name="text_muted">#5C6078</color>
+    <color name="accent">#6C5CE7</color>
+    <color name="accent_glow">#2A2554</color>
+    <color name="success">#00B894</color>
+    <color name="warning">#FDCB6E</color>
+    <color name="danger">#E17055</color>
+</resources>

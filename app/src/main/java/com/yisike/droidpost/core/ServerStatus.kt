@@ -37,6 +37,10 @@ object ServerStatus {
     @Volatile
     var error: String? = null
 
+    /** 最近一次 publish 的时间（启动成功/失败都算），供 /health 与管理页展示 */
+    @Volatile
+    var ts: Long = 0L
+
     data class Snapshot(val port: Int, val ok: Boolean, val error: String?, val ts: Long)
 
     /** 服务进程内 + 落盘同步更新；apply 在同一进程内内存立即可见。 */
@@ -44,13 +48,14 @@ object ServerStatus {
         this.port = port
         this.ok = ok
         this.error = error
+        this.ts = System.currentTimeMillis()
         runCatching {
             context.applicationContext.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putInt(KEY_PORT, port)
                 .putBoolean(KEY_OK, ok)
                 .putString(KEY_ERROR, error)
-                .putLong(KEY_TS, System.currentTimeMillis())
+                .putLong(KEY_TS, this.ts)
                 .apply()
         }
     }
