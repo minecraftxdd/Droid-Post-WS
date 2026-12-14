@@ -437,9 +437,10 @@ private fun Application.deviceModule(
                     val msg = runCatching { JSONObject(text) }.getOrNull() ?: continue
                     sn?.let { registry.touch(it) }
 
-                    // ① 主关联：下发帧里的 from 由服务端加、设备回执原样带回，按 from 精确配对。
-                    //    与 cmd 无关 —— 设备回 {"cmd":"setDoorRet","from":<id>,...} 也能命中，
-                    //    整帧就是回执，直接送回网页；命中后不再走 cmd 分发。
+                    // ① 主关联：下发帧里的 from（Message1…）由服务端加、设备回执原样带回，
+                    //    按 from 精确配对并立即完成挂起的 HTTP 响应。
+                    //    与 cmd 无关 —— 设备回 {"cmd":"setDoorRet","from":"Message1",...}
+                    //    整帧就是回执；命中即吞掉，不再走 cmd 分发或监听任务自动回复。
                     if (registry.resolveByFrom(msg)) continue
 
                     when (msg.optString("cmd")) {
@@ -460,7 +461,9 @@ private fun Application.deviceModule(
                             // ② 兜底：固件确实没回传 from 时，按设备 SN + cmd 相关性关联回执
                             //    （如发出 setDoor → 收到 setDoorRet），整帧送回网页。
                             val handled = sn?.let { registry.completeByDevice(it, msg) } ?: false
-                            if (!handled) {
+                            // 等待回执期间一律不向设备自动回复：否则监听任务的 reply
+                            // 会被设备当成新指令，出现「下发一次却收到多条指令 / 响应多次」。
+                            if (!handled && !registry.hasPending(sn)) {
                                 val reply = registry.matchListenTask(msg)
                                 if (reply != null) send(Frame.Text(reply))
                             }
@@ -468,7 +471,7 @@ private fun Application.deviceModule(
                     }
                 }
             } finally {
-                sn?.let { registry.unregister(it) }
+                sn?.let { registry.unregister(it, this) }
             }
         }
     }
