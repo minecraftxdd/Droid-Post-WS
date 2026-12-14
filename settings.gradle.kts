@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DroidPost"
+rootProject.name = "Droid-Post"
 include(":app")

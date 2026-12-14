@@ -110,6 +110,12 @@ class DeviceServer : Service() {
         val s = store
         val r = registry
         val webHtml = loadWebPage()
+        // 版本号唯一来源是 build.gradle.kts 的 versionName（发版时递增），经 /health 给到关于页
+        val appVersion = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "-"
+        } catch (e: Exception) {
+            "-"
+        }
         val crashLog = try {
             val f = File(filesDir, DroidPostApp.CRASH_FILE)
             if (f.exists()) f.readText() else ""
@@ -125,7 +131,7 @@ class DeviceServer : Service() {
             }
             val candidate = try {
                 embeddedServer(CIO, port = p, host = "0.0.0.0") {
-                    deviceModule(s, r, webHtml, crashLog)
+                    deviceModule(s, r, webHtml, crashLog, appVersion)
                 }.start(wait = false)
             } catch (e: Throwable) {
                 Log.e("DroidPost", "start http server on $p failed", e)
@@ -182,7 +188,7 @@ class DeviceServer : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "设备接入服务", NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, "Droid-Post", NotificationManager.IMPORTANCE_LOW
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
@@ -190,7 +196,7 @@ class DeviceServer : Service() {
 
     private fun buildNotification(text: String): Notification =
         Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("设备接入服务")
+            .setContentTitle("Droid-Post")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
@@ -217,7 +223,7 @@ class DeviceServer : Service() {
 
 /** 路由单独抽成 Application 扩展，避免多层嵌套 lambda 的隐式接收者歧义 */
 private fun Application.deviceModule(
-    store: DeviceStore, registry: DeviceRegistry, webHtml: String, crashLog: String
+    store: DeviceStore, registry: DeviceRegistry, webHtml: String, crashLog: String, appVersion: String
 ) {
     install(WebSockets)
 
@@ -239,6 +245,7 @@ private fun Application.deviceModule(
         get("/health") {
             val body = JSONObject()
                 .put("ok", true)
+                .put("version", appVersion)
                 .put("port", ServerStatus.port)
                 .put("requestedPort", ServerStatus.DEFAULT_PORT)
                 .put("portFallback", ServerStatus.port != ServerStatus.DEFAULT_PORT)

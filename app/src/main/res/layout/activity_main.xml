@@ -46,7 +46,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:text="设备Http服务端"
+                android:text="Droid-Post"
                 android:textColor="@color/text_primary"
                 android:textSize="20sp"
                 android:textStyle="bold" />
@@ -55,7 +55,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Droid-Post · 现场联调"
+                android:text="设备 Http 服务端 · 现场联调"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 

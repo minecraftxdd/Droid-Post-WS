@@ -1,4 +1,4 @@
-# DroidPost · 设备 Http 服务端（Android 端）
+# Droid-Post · 设备 Http 服务端（Android 端）
 
 把一台 Android 设备变成局域网内的 **HTTP + WebSocket 服务端**，用于人脸识别、门禁、访客终端的现场联调：接收设备上报、按可配置模板回复、通过网页查看记录与日志、向设备下发指令并等待回执。
 
@@ -37,10 +37,10 @@
 | 控制台 | 我的 → 实时控制台，实时请求 / 响应日志流，服务端缓存最近 200 条 |
 | 设备与指令 | 设备 token 配置、监听任务管理 |
 | 实时通道 | `WS /events` 广播，断线 3 秒重连；WS 不可用时 6 秒轮询兜底 |
-| 移动端适配 | 手机端改为底部三 tab（HTTP / WebSocket / 我的）的小程序式布局：HTTP 页一行一个上报端点并实时显示条数，点进查看记录与模板；桌面宽屏仍保留左侧栏；支持深浅主题 |
+| 移动端适配 | 手机端按 [WeUI](https://github.com/Tencent/weui) 设计语言适配（详见 2.9）：底部三 tab（HTTP / WebSocket / 我的）的小程序式布局，HTTP 页一行一个上报端点并实时显示条数，点进查看记录与模板；桌面宽屏仍保留左侧栏；深浅主题均取 WeUI 官方配色 |
 | App 启动页 | 与管理页同款深色配色：logo、运行状态、HTTP 地址；服务起来后淡出并显示内嵌管理页 |
 | 本机信息 | 我的 → 本机信息：运行状态、HTTP / WS 地址、在线设备 / 记录 / 订阅、管理接口、崩溃日志（原 App 首页内容迁到这里） |
-| 关于 | 我的 → 关于（桌面端为「系统 → 关于」）：项目简介、运行参数与 **GitHub 项目地址**，点击在系统浏览器打开 |
+| 关于 | 我的 → 关于（桌面端为「系统 → 关于」）：项目简介、**版本号**、运行参数与 **GitHub 项目地址**，点击在系统浏览器打开 |
 
 ### 2.2 设备上报端点（HTTP）
 
@@ -89,7 +89,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/` | Web 管理页 |
-| GET | `/health` | 健康检查，返回 ok / ip / port（**实际端口**）/ requestedPort / portFallback / online / devices / pending / records / subscribers |
+| GET | `/health` | 健康检查，返回 ok / **version**（versionName，关于页展示）/ ip / port（**实际端口**）/ requestedPort / portFallback / online / devices / pending / records / subscribers |
 | GET | `/api/logs` | 最近 200 条请求日志 |
 | GET | `/api/crashlog` | 最近一次未捕获崩溃的完整堆栈（无 adb 时排障用，`hasCrash` / `stack`） |
 | GET / POST | `/api/templates` | 查询 / 修改响应模板（`body` 留空恢复默认） |
@@ -131,6 +131,25 @@
 - 四个候选全部失败时，服务不会假装「已监听」；`START_STICKY` 会在下次重建时重试。`DroidPostApp` 对明确的 `BindException` 只落堆栈、不杀进程，避免「重启 → 撞同一端口 → 再崩」死循环。
 - 排障：先看通知栏与「我的 → 本机信息」；服务已起来时 `curl http://<手机IP>:<实际端口>/health` 可直接看到 `port` 与 `portFallback`。
 
+### 2.9 手机端 WeUI 风格
+
+手机布局（≤880px）按腾讯微信官方设计库 [WeUI](https://github.com/Tencent/weui)（2.6.26，MIT）适配，**不引 CDN、不下载字体**：把官方设计变量与组件规范直接内联进 `assets/web/index.html` 的媒体查询里，热点离线环境同样可用。
+
+| 项目 | WeUI 规范 | 本页对应 |
+| --- | --- | --- |
+| 页面底色 | `--weui-BG-0`（浅色 `#ededed` / 深色 `#111`） | `body`、`.content` |
+| 分组卡片 | `--weui-BG-2`（浅色 `#fff`），8px 圆角、16px 外边距 | `.m-card`（对应 `weui-cells__group_form`） |
+| 列表行 | 17px 正文、16px 内边距、最小 56px 行高、1px 分隔线 | `.m-row` / `.m-rec`（对应 `weui-cell`） |
+| 分组标题 / 提示 | 14px `--weui-FG-1` / 12px `--weui-FG-2` | `.m-group-t` / `.m-hint`（对应 `weui-cells__title` / `__tips`） |
+| 品牌色 / 链接色 | `--weui-BRAND` `#07c160`、`--weui-LINK` `#576b95` | 主按钮、激活态、开关、外链 |
+| 按钮 | `weui-btn` / `weui-btn_primary`（8px 圆角、品牌绿、500 字重） | `.btn`（次要，对应 `weui-btn_default`）/ `.btn.primary` |
+| 底部导航 | `weui-tabbar`：8px 内边距、10px 标签、激活项品牌色、无指示条 | `.tabbar` / `.tabbtn` |
+| 开关 | `weui-switch`：52×32 轨道、28px 滑块 | 深色模式切换 |
+| 弹层 / 提示 | `weui-half-screen-dialog`、`weui-toast`（居中深色圆角块） | `.modal` / `.toast` |
+| 状态色 | `--weui-RED` `#fa5151`、`--weui-ORANGE`、`--weui-BLUE` | 危险操作、警告、POST 标签 |
+
+浅色（微信原生灰白）与深色两套官方 token 都做了映射，跟随「我的 → 深色模式」切换；默认仍为深色，与 App 启动页配色一致。`theme-color` 也同步为 `#ededed` / `#111`。桌面宽屏（>880px）保持原有侧栏仪表盘，不受影响。
+
 ## 三、技术栈
 
 | 项 | 版本 / 选型 |
@@ -167,6 +186,14 @@
 | `KEYSTORE_PASSWORD` | 密钥库口令 |
 | `KEY_ALIAS` | 密钥别名 |
 | `KEY_PASSWORD` | 密钥口令 |
+
+### 4.1 发版与版本递增
+
+关于页显示的版本来自 `app/build.gradle.kts` 的 `versionName`：服务启动时经 `PackageManager` 读取，随 `GET /health` 的 `version` 字段返回，页面在「我的 → 关于」展示。每次发版按顺序做：
+
+1. `app/build.gradle.kts`：`versionCode` +1、`versionName` 递增（如 `0.1.0-dev` → `0.2.0`）。
+2. 同步 `app/src/main/assets/web/index.html` 的 `APP_VERSION_FALLBACK`（仅影响 PC 预览台等没有 `/health` 的场景）。
+3. 打 `v*` tag 出 Release，或 push `main` 出开发包。
 
 ---
 

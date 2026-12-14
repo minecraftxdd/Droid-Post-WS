@@ -23,6 +23,15 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
 const APP_FILE = join(REPO, 'app', 'src', 'main', 'assets', 'web', 'index.html');
 const SHELL_FILE = join(HERE, 'shell.html');
+const GRADLE_FILE = join(REPO, 'app', 'build.gradle.kts');
+
+/** 与真机一致：版本号从 build.gradle.kts 的 versionName 读取 */
+function mockVersion() {
+  try {
+    const m = readFileSync(GRADLE_FILE, 'utf8').match(/versionName\s*=\s*"([^"]+)"/);
+    return m ? m[1] : '0.1.0-dev';
+  } catch { return '0.1.0-dev'; }
+}
 
 const argPort = process.argv.indexOf('--port');
 const PORT = Number(argPort > -1 ? process.argv[argPort + 1] : process.env.PORT || 8787);
@@ -214,6 +223,7 @@ const server = createServer(async (req, res) => {
   if (method === 'GET' && p === '/health') {
     const total = [...records.values()].reduce((n, l) => n + l.length, 0);
     return json(res, 200, {
+      version: mockVersion(),
       ip: '192.168.1.23',
       port: 8080,
       portFallback: false,
