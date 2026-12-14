@@ -50,9 +50,14 @@ class DeviceRegistry(private val scope: CoroutineScope) {
     private val tasks = ConcurrentHashMap<String, ListenTask>()
     private var sweepJob: Job? = null
 
-    /** 协议约定的 from 格式：Message1 / Message2 …（短消息 ID，不带 UUID 的特殊字符） */
-    private val fromSeq = AtomicLong(0)
-    private fun nextFromId(): String = "Message" + fromSeq.incrementAndGet()
+    /**
+     * 后台自动生成的**随机消息 ID**，格式 Message + 12 位随机十六进制串。
+     * 不能用递增序号：服务重启后从 1 重新计数，设备侧按消息 ID 去重会把新指令
+     * 当成重复消息丢弃，表现为「设备收不到消息」。随机值保证每次下发都是新消息。
+     * 配对机制不变：服务端把该 ID 放进 from，设备原样回传，按 from 精确找到挂起的 HTTP 请求。
+     */
+    private fun nextFromId(): String =
+        "Message" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
     fun online(): Int = sessions.size
     fun devices(): List<String> = sessions.keys.toList()
@@ -120,7 +125,7 @@ class DeviceRegistry(private val scope: CoroutineScope) {
 
     /**
      * 【主关联】设备回执原样带回下发帧的 from，按 from 精确配对挂起的 HTTP 请求。
-     * 与 cmd 无关：设备回 {"cmd":"setDoorRet","from":"Message1",...} 也能命中，
+     * 与 cmd 无关：设备回 {"cmd":"setDoorRet","from":"<同一随机ID>",...} 也能命中，
      * 整帧就是回执，直接送回网页；老协议 {"cmd":"response","from":...,"data":{...}} 取 data。
      *
      * from 位置兼容：顶层 from > data.from（data 为对象或 JSON 字符串）。

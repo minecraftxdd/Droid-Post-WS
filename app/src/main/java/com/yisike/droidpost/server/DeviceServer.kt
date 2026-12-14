@@ -437,9 +437,9 @@ private fun Application.deviceModule(
                     val msg = runCatching { JSONObject(text) }.getOrNull() ?: continue
                     sn?.let { registry.touch(it) }
 
-                    // ① 主关联：下发帧里的 from（Message1…）由服务端加、设备回执原样带回，
+                    // ① 主关联：下发帧里的 from 由服务端随机生成、设备回执原样带回，
                     //    按 from 精确配对并立即完成挂起的 HTTP 响应。
-                    //    与 cmd 无关 —— 设备回 {"cmd":"setDoorRet","from":"Message1",...}
+                    //    与 cmd 无关 —— 设备回 {"cmd":"setDoorRet","from":"<同一ID>",...}
                     //    整帧就是回执；命中即吞掉，不再走 cmd 分发或监听任务自动回复。
                     if (registry.resolveByFrom(msg)) continue
 

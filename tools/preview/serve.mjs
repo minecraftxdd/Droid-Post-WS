@@ -24,7 +24,6 @@ const REPO = join(HERE, '..', '..');
 const APP_FILE = join(REPO, 'app', 'src', 'main', 'assets', 'web', 'index.html');
 const SHELL_FILE = join(HERE, 'shell.html');
 const GRADLE_FILE = join(REPO, 'app', 'build.gradle.kts');
-let mockFromSeq = 0;
 
 /** 与真机一致：版本号从 build.gradle.kts 的 versionName 读取 */
 function mockVersion() {
@@ -315,7 +314,7 @@ const server = createServer(async (req, res) => {
     // 让页面看到「耗时 xx ms」，稍微延迟一点点
     await new Promise((r) => setTimeout(r, 180));
     if (sn === 'OFFLINE') return json(res, 200, { code: -2, msg: 'device not connected' });
-    return json(res, 200, { code: 0, data: { cmd: cmd + 'Ret', result: 0, msg: 'ok', from: 'Message' + (++mockFromSeq) } });
+    return json(res, 200, { code: 0, data: { cmd: cmd + 'Ret', result: 0, msg: 'ok', from: 'Message' + randomUUID().replace(/-/g, '').slice(0, 12) } });
   }
 
   return json(res, 404, { error: 'not found', path: p });

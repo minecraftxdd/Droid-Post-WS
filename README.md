@@ -82,11 +82,19 @@
 
 `POST /api/send/{sn}` 把 JSON 指令下发给已连接设备并挂起等待回执：设备未连接返回 `-2`，30 秒无回执返回 `-3`，正常回执包装为 `{"code":0,"msg":"ok","data":{...}}`。
 
-关联键为下发帧里的 `from`（服务端生成的短消息 ID，`Message1` / `Message2` …）。服务端按协议下发：
+关联键为下发帧里的 `from`：**后台自动生成的随机消息 ID**（`Message` + 12 位随机十六进制串，如 `Message3f9a2b1c8d07`），每次下发都不同，**不能用递增序号**（重启后重复会被设备按消息 ID 去重而丢弃）。服务端按协议下发：
 
 ```json
-{"cmd":"to_device","from":"Message1","extra":"","to":"<设备编号>","data":{...指令...}}
+{
+  "cmd": "to_device",
+  "from": "Message1",
+  "extra": "",
+  "to": "<设备编号>",
+  "data": { "cmd": "setDoor", "user_id": "xxxx", "value": "on" }
+}
 ```
+
+其中 `data` 就是网页「指令 JSON」输入框的内容，**服务端原样转发、不补任何业务字段**；字段名和取值要按固件要求填（例如 `value` 不要写成 `velue`）。网页桌面端 placeholder 与手机端默认值已给出上述示例。
 
 设备收到后**原样回传该 `from`**，例如发送 `{"cmd":"setDoor",...}` 后回 `{"cmd":"setDoorRet","from":"Message1",...}`。服务端按 `from` 精确配对挂起的 HTTP 请求并**立即完成响应**，把设备返回的完整 JSON 放在响应的 `data` 中，网页直接展示；**不要求回执的 cmd 是 `response`**，任意带正确 `from` 的帧都是回执。
 
@@ -97,7 +105,7 @@
 - 同一设备的挂起请求各自独立保存（按 SN 的列表），不再单槽覆盖导致并发下发时旧请求必然超时。
 - `from` 兼容顶层与 `data.from`（对象或字符串化 JSON）。
 
-若固件未回传 `from`（或改写了它），退化为按设备 SN 与「下发 cmd + `Ret`/`Ack`/`Result`/`Response`/`Rsp`」精确后缀兜底关联，仍不会走到 30 秒超时。桥接全过程（`send` / `reply` / `reply-sn` / `unknown-from` / `timeout`）以 `dir=bridge` 写入控制台日志并缓存最近 200 条，真机上可直接看出设备回传的 `from` 是否配对成功。
+若固件未回传 `from`（或改写了它），退化为按设备 SN 与「下发 cmd + `Ret`/`Ack`/`Result`/`Response`/`Rsp`」精确后缀兜底关联，仍不会走到 30 秒超时。桥接全过程（`send` / `reply` / `reply-sn` / `duplicate` / `unknown-from` / `timeout`）以 `dir=bridge` 写入控制台日志并缓存最近 200 条，真机上可直接看出设备回传的 `from` 是否配对成功。
 
 ### 2.5 管理接口
 
