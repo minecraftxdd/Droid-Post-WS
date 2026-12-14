@@ -87,6 +87,9 @@ code{font-family:ui-monospace,Consolas,monospace;background:var(--bg-input);
 .btn.ghost{background:transparent}
 .btn.sm{padding:4px 9px;font-size:12px}
 .form{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.send-label{display:block;font-size:11px;color:var(--text-muted);margin:0 0 6px}
+.send-note{font-size:11.5px;color:var(--text-muted);line-height:1.6;margin-top:6px;min-height:1.2em}
+.send-select{min-width:190px}
 input,textarea,select{background:var(--bg-input);border:1px solid var(--border-color);
   border-radius:var(--radius-sm);color:var(--text-primary);padding:8px 10px;
   font-size:13px;font-family:inherit;outline:none;transition:var(--transition)}
@@ -321,6 +324,9 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
   .m-logbar{display:flex;align-items:center;gap:8px;padding:10px 14px;flex-wrap:wrap}
   .m-logbar select{flex:none;max-width:116px;padding:6px 8px;font-size:12px}
   .m-logbar #mLogCount{margin-left:auto;font-size:11px;white-space:nowrap}
+  .m-page .send-select{width:100%;min-width:0}
+  .m-page .send-note{margin-top:6px}
+  .m-page .form .btn{flex:1 1 auto}
   .logline{grid-template-columns:auto auto 1fr;gap:2px 8px;padding:9px 12px}
   .logline .t{grid-column:1/2;grid-row:1;font-size:10px}
   .logline .d{grid-column:2/3;grid-row:1}
@@ -605,6 +611,29 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     ['other', '其他']
   ];
   var LOG_KNOWN_DIRS = { request: 1, response: 1, record: 1, bridge: 1 };
+  /** 指令下发默认模板：body 为格式化后的 JSON 文本；说明放 note，不能写进 JSON 注释 */
+  var BUILTIN_SEND_TEMPLATES = [
+    {
+      id: 'builtin:setPassType',
+      name: '设置可通行人员类型',
+      note: 'value：0=已注册用户，1=任何人，2=在线识别',
+      body: JSON.stringify({ cmd: 'setPassType', value: 1 }, null, 2)
+    },
+    {
+      id: 'builtin:setDoor',
+      name: '控制设备开门/关门',
+      note: 'value：on=开门，off=关门；user_id 按现场人员填写',
+      body: JSON.stringify({ cmd: 'setDoor', user_id: 'xxxx', value: 'on' }, null, 2)
+    },
+    {
+      id: 'builtin:setVolume',
+      name: '设备音量',
+      note: 'value：0-100',
+      body: JSON.stringify({ cmd: 'setVolume', value: 50 }, null, 2)
+    }
+  ];
+  var SEND_TPL_STORE_KEY = 'droidpost.sendTemplates.v1';
+  var customSendTemplates = loadCustomSendTemplates();
   function logFilterOptions() {
     return LOG_FILTERS.map(function (f) {
       return '<option value="' + f[0] + '"' + (logFilter === f[0] ? ' selected' : '') + '>' + f[1] + '</option>';
@@ -814,16 +843,29 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + '<div class="card"><div class="card-title">在线设备</div><div id="onlineDevices" class="muted">-</div></div>'
       + '<div class="card">'
       + '<div class="card-title">指令下发 <span class="muted">HTTP → WS 桥接</span></div>'
-      + '<div class="muted" style="margin:6px 0 12px">向已连接设备下发 JSON 指令并等待设备回执：'
-      + '如发送 <code>setDoor</code> 会显示设备返回的 <code>setDoorRet</code> 完整 JSON。'
+      + '<div class="muted" style="margin:6px 0 12px">向已连接设备下发 JSON 指令并等待设备回执：设备 SN 可从在线列表选择，也可手动输入；'
+      + '指令可手动填写，或从默认 / 自定义模板载入。如发送 <code>setDoor</code> 会显示设备返回的 <code>setDoorRet</code> 完整 JSON。'
       + '下发帧携带后台<b>随机生成</b>的消息 ID <code>from</code>，设备回执需把它放进 <code>to</code> 原样带回（与 ws-proxy 一致）才能与请求配对；'
       + '收到回执即立刻响应，不再走自动回复。未连接返回 -2，30s 无回执返回 -3，排障看控制台 <code>bridge</code> 日志。</div>'
+      + '<div class="send-label">设备 SN</div>'
       + '<div class="form">'
-      + '<input id="sendSn" placeholder="设备 SN，如 TEST001">'
-      + '<input id="sendBody" class="mono" placeholder=\'{"cmd":"setDoor","user_id":"xxxx","value":"on"}\'>'
-      + '<button class="btn primary" id="sendBtn">发送</button>'
-      + '</div><pre id="sendOut" class="code hidden" style="margin-top:12px"></pre></div>';
-    $('#sendBtn').onclick = doSend;
+      + '<select id="sendSnPick" class="send-select" title="从在线设备中选择">' + sendSnOptions() + '</select>'
+      + '<input id="sendSn" placeholder="也可手动输入设备编号">'
+      + '</div>'
+      + '<div style="margin-top:10px">'
+      + '<div class="send-label">指令模板</div>'
+      + '<div class="form">'
+      + '<select id="sendTpl" class="send-select" aria-label="指令模板">' + sendTemplateOptions() + '</select>'
+      + '<button class="btn" id="sendTplAdd">存为模板</button>'
+      + '<button class="btn ghost" id="sendTplDel" disabled>删除模板</button>'
+      + '</div>'
+      + '<div class="send-note" id="sendTplNote"></div>'
+      + '</div>'
+      + '<div class="send-label" style="margin-top:10px">指令 JSON</div>'
+      + '<textarea id="sendBody" class="mono" rows="6">' + esc(BUILTIN_SEND_TEMPLATES[1].body) + '</textarea>'
+      + '<div class="form" style="margin-top:10px"><button class="btn primary" id="sendBtn">发送并等待回执</button></div>'
+      + '<pre id="sendOut" class="code hidden" style="margin-top:12px"></pre></div>';
+    bindSendPage();
     if (health) paintDashboard(health);
   }
   function paintDashboard(h) {
@@ -844,7 +886,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     var body = $('#sendBody').value.trim() || '{}';
     var out = $('#sendOut');
     out.classList.remove('hidden');
-    if (!sn) { out.textContent = '请填写设备 SN'; return; }
+    if (!sn) { out.textContent = '请填写或选择设备 SN'; return; }
     try { JSON.parse(body); } catch (e) { out.textContent = '指令不是合法 JSON：' + e.message; return; }
     out.textContent = '发送中…';
     var t0 = Date.now();
@@ -858,6 +900,177 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       // -2 未连接 / -3 超时 / 网络异常：展示完整应答便于排障
       out.textContent = head + pretty(r.raw);
     }
+  }
+
+  // ---------- 指令下发：在线设备选择 + 模板管理 ----------
+  function loadCustomSendTemplates() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(SEND_TPL_STORE_KEY) || '[]');
+      if (!Array.isArray(arr)) return [];
+      return arr.map(function (t) {
+        if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || typeof t.body !== 'string') return null;
+        return { id: t.id, name: t.name, body: t.body, custom: true };
+      }).filter(Boolean);
+    } catch (e) { return []; }
+  }
+  function saveCustomSendTemplates() {
+    try {
+      localStorage.setItem(SEND_TPL_STORE_KEY, JSON.stringify(customSendTemplates.map(function (t) {
+        return { id: t.id, name: t.name, body: t.body };
+      })));
+    } catch (e) { toast('模板保存失败：本地存储不可用', false); }
+  }
+  function allSendTemplates() { return BUILTIN_SEND_TEMPLATES.concat(customSendTemplates); }
+  function sendTemplateById(id) {
+    var list = allSendTemplates();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function sendTemplateOptions() {
+    function opt(t) {
+      return '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>';
+    }
+    var html = '<option value="">选择指令模板…</option>';
+    html += '<optgroup label="默认模板">' + BUILTIN_SEND_TEMPLATES.map(opt).join('') + '</optgroup>';
+    if (customSendTemplates.length) {
+      html += '<optgroup label="我的模板">' + customSendTemplates.map(opt).join('') + '</optgroup>';
+    }
+    return html;
+  }
+  function onlineSns() {
+    if (!health) return [];
+    var out = [];
+    String(health.devices || '').split(',').forEach(function (sn) {
+      var v = sn.trim();
+      if (v && out.indexOf(v) < 0) out.push(v);
+    });
+    return out;
+  }
+  function sendSnOptions() {
+    var devs = onlineSns();
+    var html = '<option value="">'
+      + (devs.length ? '选择在线设备（' + devs.length + '）…' : '暂无在线设备，可手动输入')
+      + '</option>';
+    devs.forEach(function (sn) {
+      html += '<option value="' + esc(sn) + '">' + esc(sn) + '</option>';
+    });
+    return html;
+  }
+  function paintSendDevices() {
+    var sel = $('#sendSnPick');
+    if (!sel) return;
+    var current = sel.value;
+    var devs = onlineSns();
+    var existing = [];
+    for (var i = 1; i < sel.options.length; i++) existing.push(sel.options[i].value);
+    // 列表没变就不重建，避免健康检查每 5 秒刷新时把用户正在展开的下拉框关掉
+    var same = existing.length === devs.length
+      && existing.every(function (v, i) { return v === devs[i]; });
+    if (!same) {
+      sel.innerHTML = sendSnOptions();
+      if (current && devs.indexOf(current) >= 0) sel.value = current;
+    }
+    var typed = $('#sendSn') ? $('#sendSn').value.trim() : '';
+    if (!sel.value && typed && devs.indexOf(typed) >= 0) sel.value = typed;
+  }
+  function applySendTemplate(id) {
+    var t = sendTemplateById(id || '');
+    var ta = $('#sendBody');
+    var note = $('#sendTplNote');
+    var del = $('#sendTplDel');
+    if (del) del.disabled = !t || !t.custom;
+    if (!t) { if (note) note.textContent = ''; return; }
+    if (ta) ta.value = t.body;
+    if (note) note.textContent = t.note || '自定义模板';
+  }
+  function refreshSendTemplateOptions(selectedId) {
+    var sel = $('#sendTpl');
+    if (!sel) return;
+    sel.innerHTML = sendTemplateOptions();
+    sel.value = selectedId || '';
+    applySendTemplate(sel.value);
+  }
+  function bindSendPage() {
+    var snPick = $('#sendSnPick');
+    var snInput = $('#sendSn');
+    if (snPick && snInput) {
+      snPick.onchange = function () {
+        if (this.value) snInput.value = this.value;
+      };
+      snInput.oninput = function () {
+        var v = this.value.trim();
+        if (snPick.value && snPick.value !== v) snPick.value = '';
+      };
+    }
+    var tpl = $('#sendTpl');
+    if (tpl) tpl.onchange = function () { applySendTemplate(this.value); };
+    var add = $('#sendTplAdd');
+    if (add) add.onclick = addSendTemplate;
+    var del = $('#sendTplDel');
+    if (del) del.onclick = deleteSendTemplate;
+    var send = $('#sendBtn');
+    if (send) send.onclick = doSend;
+    paintSendDevices();
+    if (tpl) {
+      tpl.value = 'builtin:setDoor';
+      applySendTemplate(tpl.value);
+    }
+  }
+  function showPrompt(title, placeholder, defaultValue, onOk) {
+    $('#modalTitle').textContent = title;
+    $('#modalBody').innerHTML = '<input id="promptInput" type="text" style="width:100%;box-sizing:border-box" />';
+    $('#modalFoot').innerHTML = '<button class="btn" id="promptCancel">取消</button>'
+      + '<button class="btn primary" id="promptOk">确定</button>';
+    $('#modal').classList.add('show');
+    var input = $('#promptInput');
+    input.value = defaultValue || '';
+    input.placeholder = placeholder || '';
+    setTimeout(function () { input.focus(); input.select(); }, 30);
+    $('#promptCancel').onclick = closeSheet;
+    $('#promptOk').onclick = function () {
+      var v = input.value.trim();
+      if (!v) { input.focus(); return; }
+      closeSheet();
+      onOk(v);
+    };
+    input.onkeydown = function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); $('#promptOk').click(); }
+    };
+  }
+  function addSendTemplate() {
+    var ta = $('#sendBody');
+    if (!ta) return;
+    var obj;
+    try { obj = JSON.parse(ta.value.trim()); }
+    catch (e) { toast('指令不是合法 JSON：' + e.message, false); return; }
+    var suggested = (obj && typeof obj.cmd === 'string' && obj.cmd.trim()) ? obj.cmd.trim() : '我的指令';
+    showPrompt('存为指令模板', '模板名称，如 设置音量', suggested, function (name) {
+      var body = JSON.stringify(obj, null, 2);
+      var existing = null;
+      customSendTemplates.forEach(function (t) { if (t.name === name) existing = t; });
+      var id;
+      if (existing) {
+        existing.body = body;
+        id = existing.id;
+      } else {
+        id = 'custom:' + Date.now() + ':' + Math.random().toString(36).slice(2, 8);
+        customSendTemplates.push({ id: id, name: name, body: body, custom: true });
+      }
+      saveCustomSendTemplates();
+      refreshSendTemplateOptions(id);
+      toast(existing ? '模板已更新' : '模板已保存', true);
+    });
+  }
+  function deleteSendTemplate() {
+    var sel = $('#sendTpl');
+    if (!sel || !sel.value) return;
+    var t = sendTemplateById(sel.value);
+    if (!t || !t.custom) return;
+    if (!confirm('删除模板「' + t.name + '」？')) return;
+    customSendTemplates = customSendTemplates.filter(function (x) { return x.id !== t.id; });
+    saveCustomSendTemplates();
+    refreshSendTemplateOptions('');
+    toast('模板已删除', true);
   }
 
   // ---------- 记录页（底部自带该端点的响应模板）----------
@@ -1140,6 +1353,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     health = r.json;
     setAddr(r.json.ip, r.json.port, r.json.portFallback);
     if (currentTab === 'dashboard') paintDashboard(r.json);
+    paintSendDevices();
     paintMobileHealth();
     paintNativeInfo();
   }
@@ -1407,15 +1621,23 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     $('#content').innerHTML = '<div class="m-page">'
       + '<div class="m-card pad">'
       + '<label class="m-label" style="margin-top:0">设备 SN</label>'
-      + '<input id="sendSn" placeholder="如 TEST001">'
+      + '<select id="sendSnPick" class="send-select" title="从在线设备中选择">' + sendSnOptions() + '</select>'
+      + '<input id="sendSn" placeholder="也可手动输入设备编号" style="margin-top:8px">'
+      + '<label class="m-label">指令模板</label>'
+      + '<select id="sendTpl" class="send-select" aria-label="指令模板">' + sendTemplateOptions() + '</select>'
+      + '<div class="form" style="margin-top:8px;gap:8px">'
+      + '<button class="btn" id="sendTplAdd">存为模板</button>'
+      + '<button class="btn ghost" id="sendTplDel" disabled>删除模板</button>'
+      + '</div>'
+      + '<div class="m-hint send-note" id="sendTplNote"></div>'
       + '<label class="m-label">指令 JSON</label>'
-      + '<textarea id="sendBody" class="mono" rows="5">{\n  "cmd":"setDoor",\n  "user_id":"xxxx",\n  "value":"on"\n}</textarea>'
+      + '<textarea id="sendBody" class="mono" rows="6">' + esc(BUILTIN_SEND_TEMPLATES[1].body) + '</textarea>'
       + '<div class="m-hint" style="margin-top:6px">下发帧会带后台随机生成的消息 ID from，设备回执需把它放进 to 原样带回才能配对；收到回执即立刻响应。未连接 -2，30s 超时 -3，排障看控制台 bridge 日志。</div>'
       + '<button class="btn primary" id="sendBtn" style="width:100%;margin-top:12px">发送并等待回执</button>'
       + '</div>'
       + '<pre id="sendOut" class="code hidden"></pre>'
       + '</div>';
-    $('#sendBtn').onclick = doSend;
+    bindSendPage();
   }
 
   function renderMe() {
