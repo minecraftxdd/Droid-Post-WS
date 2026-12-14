@@ -5,10 +5,12 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -202,6 +204,25 @@ class MainActivity : Activity() {
             mediaPlaybackRequiresUserGesture = true
         }
         webView.webViewClient = object : WebViewClient() {
+            /** 外链交给系统浏览器；本机管理页仍留在 WebView 内 */
+            override fun shouldOverrideUrlLoading(
+                view: WebView?, request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url?.toString() ?: return false
+                if (url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")) return false
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    // 若在 WebView 内打开外链，离线热点下会加载失败并触发
+                    // onReceivedError 把 App 切回启动页；交给浏览器不会有这个问题。
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (e: Exception) {
+                        Log.e("DroidPost", "open external url failed", e)
+                    }
+                    return true
+                }
+                return false
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 pageError = false
