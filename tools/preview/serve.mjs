@@ -15,6 +15,7 @@
  */
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
@@ -25,12 +26,17 @@ const APP_FILE = join(REPO, 'app', 'src', 'main', 'assets', 'web', 'index.html')
 const SHELL_FILE = join(HERE, 'shell.html');
 const GRADLE_FILE = join(REPO, 'app', 'build.gradle.kts');
 
-/** 与真机一致：版本号从 build.gradle.kts 的 versionName 读取 */
+/** 与真机一致：版本号 = build.gradle.kts 的 baseVersion + git 提交数（每次提交自动 +1） */
 function mockVersion() {
   try {
-    const m = readFileSync(GRADLE_FILE, 'utf8').match(/versionName\s*=\s*"([^"]+)"/);
-    return m ? m[1] : '0.1.0-dev';
-  } catch { return '0.1.0-dev'; }
+    const m = readFileSync(GRADLE_FILE, 'utf8').match(/val baseVersion\s*=\s*"([^"]+)"/);
+    const base = m ? m[1] : '0.1';
+    const count = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], {
+      cwd: REPO, encoding: 'utf8'
+    }).trim());
+    if (Number.isFinite(count) && count > 0) return `${base}.${count}-dev`;
+  } catch { /* 无 git / 源码压缩包：回退 */ }
+  return '0.1.0-dev';
 }
 
 const argPort = process.argv.indexOf('--port');

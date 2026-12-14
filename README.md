@@ -6,6 +6,8 @@
 
 **项目地址**：<https://github.com/minecraftxdd/Droid-Post-WS>（源码、README、云打包产物）
 
+**开发约定**：Agent / 开发规则见 [AGENTS.md](AGENTS.md) 与 [docs/agent/AGENTS.md](docs/agent/AGENTS.md)。
+
 ---
 
 ## 一、用途
@@ -186,7 +188,7 @@
 | 界面 | 原生 Activity + 内嵌单页 HTML（不引入 Compose / Room / KSP） |
 | 保活 | 前台服务（不声明 FGS 类型，兼容 Android 11）+ 通知渠道 + WifiLock + 明文放行 |
 | 打包 | GitHub Actions → debug APK |
-| 版本 | `0.1.0-dev`（versionCode 1） |
+| 版本 | `0.1.<git 提交数>-dev`（versionCode = 提交数，构建时自动派生） |
 
 > 版本说明：AGP 8.7 要求 Gradle 8.9+，因此固定为 AGP 8.6.1 + Gradle 8.7 这一组官方兼容组合。`targetSdk` 压到 30 是为了不触发 Android 12+ 的前台服务启动限制、13 的通知权限与 14 的 FGS 类型强校验；后续要装 Android 14+ 机型时再调回 35。
 
@@ -210,13 +212,19 @@
 | `KEY_ALIAS` | 密钥别名 |
 | `KEY_PASSWORD` | 密钥口令 |
 
-### 4.1 发版与版本递增
+### 4.1 版本号自动递增
 
-关于页显示的版本来自 `app/build.gradle.kts` 的 `versionName`：服务启动时经 `PackageManager` 读取，随 `GET /health` 的 `version` 字段返回，页面在「我的 → 关于」展示。每次发版按顺序做：
+版本号**不再手工修改**，由 `app/build.gradle.kts` 在构建时按 git 提交数自动派生：
 
-1. `app/build.gradle.kts`：`versionCode` +1、`versionName` 递增（如 `0.1.0-dev` → `0.2.0`）。
-2. 同步 `app/src/main/assets/web/index.html` 的 `APP_VERSION_FALLBACK`（仅影响 PC 预览台等没有 `/health` 的场景）。
-3. 打 `v*` tag 出 Release，或 push `main` 出开发包。
+- `versionCode = git rev-list --count HEAD`
+- `versionName = "$baseVersion.$gitCommitCount-dev"`
+- 当前 `baseVersion = "0.1"`；每产生一次提交，下一次构建的版本自动 +1（如 `0.1.30-dev` → `0.1.31-dev`）。
+- 关于页显示的版本来自 `PackageManager` 的 `versionName`，经 `GET /health` 的 `version` 字段返回。
+- 发大版本时只改 `app/build.gradle.kts` 里的 `baseVersion`，不要手写 `versionCode` / `versionName`。
+- CI 已配置 `actions/checkout` 的 `fetch-depth: 0`；浅克隆会导致提交数不完整、版本号恒为 1。
+- `index.html` 的 `APP_VERSION_FALLBACK` 仅用于直接 `file://` 打开等拿不到 `/health` 的场景。
+
+打 `v*` tag 出 Release，或 push `main` 出开发包即可，无需额外改版本文件。
 
 ---
 
@@ -259,8 +267,10 @@ curl -X POST http://<手机IP>:8080/api/templates \
 ```
 .
 ├── .github/workflows/android-build.yml   # GitHub Actions 云打包
+├── AGENTS.md                             # Agent 规则入口（指向 docs/agent/AGENTS.md）
+├── docs/agent/AGENTS.md                  # 给 Agent 的开发规范 / UI / 版本 / 提交要求
 ├── app/
-│   ├── build.gradle.kts                  # SDK 版本、签名回落、Ktor 依赖
+│   ├── build.gradle.kts                  # SDK 版本、自动版本号、签名回落、Ktor 依赖
 │   └── src/main/
 │       ├── AndroidManifest.xml           # 权限、前台服务、明文放行
 │       ├── assets/web/index.html         # 内嵌 Web 管理页（单文件）
@@ -281,6 +291,7 @@ curl -X POST http://<手机IP>:8080/api/templates \
 │           └── xml/                     # 网络安全配置（明文放行）
 ├── tools/
 │   ├── generate_icons.py                # 图标资源生成脚本（Pillow，可复现）
+│   ├── preview/                         # 手机预览台（node serve.mjs）
 │   └── acceptance/                      # PC 端批量验收台（可选）
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 ├── .gitignore

@@ -110,7 +110,7 @@ class DeviceServer : Service() {
         val s = store
         val r = registry
         val webHtml = loadWebPage()
-        // 版本号唯一来源是 build.gradle.kts 的 versionName（发版时递增），经 /health 给到关于页
+        // 版本号由 git 提交数在构建时自动派生，经 /health 给到关于页
         val appVersion = try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "-"
         } catch (e: Exception) {

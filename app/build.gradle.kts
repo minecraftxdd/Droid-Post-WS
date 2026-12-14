@@ -3,6 +3,25 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+/**
+ * 版本号自动派生，禁止手工改 versionCode / versionName：
+ *   versionCode = git 提交数（每提交一次自动 +1）
+ *   versionName = $baseVersion.$gitCommitCount-dev
+ * 发大版本只改 baseVersion；没有 .git 或 git 命令时回退 1，保证构建不中断。
+ * 注意：CI 必须 fetch-depth: 0，否则浅克隆的提交数不完整。
+ */
+val baseVersion = "0.1"
+val gitCommitCount: Int = runCatching {
+    val process = ProcessBuilder("git", "rev-list", "--count", "HEAD")
+        .directory(rootProject.projectDir)
+        .redirectErrorStream(true)
+        .start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+    process.waitFor()
+    output.toInt()
+}.getOrDefault(1).coerceAtLeast(1)
+val appVersionName = "$baseVersion.$gitCommitCount-dev"
+
 // 现在：无 Secret，Gradle 自动生成 debug.keystore 出开发包。
 // 以后：CI 注入 ANDROID_KEYSTORE_PATH / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD
 //       即自动切换为正式 jks 签名，不用改脚本（对应交接文档 10.2）。
@@ -29,8 +48,8 @@ android {
         // 适配 Android 11（API 30）：不启用 31+ 的行为约束。
         // minSdk 26 已覆盖 API 30，compileSdk 35 只用于编译，不影响安装。
         targetSdk = 30
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = gitCommitCount
+        versionName = appVersionName
     }
 
     buildTypes {
