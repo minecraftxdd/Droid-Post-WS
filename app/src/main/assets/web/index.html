@@ -87,10 +87,11 @@ code{font-family:ui-monospace,Consolas,monospace;background:var(--bg-input);
 .btn.ghost{background:transparent}
 .btn.sm{padding:4px 9px;font-size:12px}
 .form{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-input,textarea{background:var(--bg-input);border:1px solid var(--border-color);
+input,textarea,select{background:var(--bg-input);border:1px solid var(--border-color);
   border-radius:var(--radius-sm);color:var(--text-primary);padding:8px 10px;
   font-size:13px;font-family:inherit;outline:none;transition:var(--transition)}
-input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow)}
+select{cursor:pointer}
+input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow)}
 .form input{flex:1;min-width:150px}
 textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
 .tbl{width:100%;border-collapse:collapse;font-size:13px}
@@ -118,6 +119,7 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
 .logline.req .d{color:var(--info)}
 .logline.res .d{color:var(--success)}
 .logline.rec .d{color:var(--accent)}
+.logline.brg .d{color:var(--warning)}
 .logline .m{color:var(--text-secondary)}
 .logline .p{color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .logline .b{color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -316,6 +318,9 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
   /* 控制台：三行紧凑排版；注意 m-card 的 overflow:hidden 会覆盖滚动，这里显式恢复 */
   .console{max-height:calc(100vh - 224px - env(safe-area-inset-bottom));
     overflow:auto;-webkit-overflow-scrolling:touch}
+  .m-logbar{display:flex;align-items:center;gap:8px;padding:10px 14px;flex-wrap:wrap}
+  .m-logbar select{flex:none;max-width:116px;padding:6px 8px;font-size:12px}
+  .m-logbar #mLogCount{margin-left:auto;font-size:11px;white-space:nowrap}
   .logline{grid-template-columns:auto auto 1fr;gap:2px 8px;padding:9px 12px}
   .logline .t{grid-column:1/2;grid-row:1;font-size:10px}
   .logline .d{grid-column:2/3;grid-row:1}
@@ -589,6 +594,37 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
   var currentTab = 'dashboard';
   var health = null;
   var logLines = [];
+  /** 控制台日志类别筛选：all / request / response / record / bridge / other */
+  var logFilter = 'all';
+  var LOG_FILTERS = [
+    ['all', '全部类别'],
+    ['request', '请求'],
+    ['response', '响应'],
+    ['record', '记录'],
+    ['bridge', '桥接'],
+    ['other', '其他']
+  ];
+  var LOG_KNOWN_DIRS = { request: 1, response: 1, record: 1, bridge: 1 };
+  function logFilterOptions() {
+    return LOG_FILTERS.map(function (f) {
+      return '<option value="' + f[0] + '"' + (logFilter === f[0] ? ' selected' : '') + '>' + f[1] + '</option>';
+    }).join('');
+  }
+  function matchLogFilter(l) {
+    if (logFilter === 'all') return true;
+    var dir = String((l && l.dir) || '').toLowerCase();
+    if (logFilter === 'other') return !LOG_KNOWN_DIRS[dir];
+    return dir === logFilter;
+  }
+  function bindLogFilter() {
+    var sel = $('#logFilter');
+    if (!sel) return;
+    sel.value = logFilter;
+    sel.onchange = function () {
+      logFilter = this.value || 'all';
+      paintConsole(true);
+    };
+  }
   var ws = null;
   var counts = {};
 
@@ -1035,19 +1071,23 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + '<div><div class="card-title">控制台</div>'
       + '<div class="muted">实时显示设备上报与接口调用（服务端缓存最近 200 条，断线自动补拉）。</div></div>'
       + '<div class="spacer"></div>'
+      + '<select id="logFilter" aria-label="日志类别" title="按日志类别筛选">' + logFilterOptions() + '</select>'
       + '<label class="switch"><input type="checkbox" id="autoScroll" checked> 自动滚动</label>'
       + '<button class="btn" id="btnLogClear">清屏</button></div></div>'
       + '<div class="card console" id="consoleBox"></div>';
     $('#btnLogClear').onclick = function () { logLines = []; paintConsole(); };
+    bindLogFilter();
     paintConsole();
     if (!logLines.length) loadLogs();
   }
-  function paintConsole() {
+  function paintConsole(forceBottom) {
     var box = $('#consoleBox');
     if (!box) return;
+    var list = logLines.filter(matchLogFilter);
     var lc = $('#mLogCount');
-    if (lc) lc.textContent = logLines.length + ' 条';
+    if (lc) lc.textContent = (logFilter === 'all' ? logLines.length : list.length + ' / ' + logLines.length) + ' 条';
     if (!logLines.length) { box.innerHTML = '<div class="empty">暂无日志，等待设备上报…</div>'; return; }
+    if (!list.length) { box.innerHTML = '<div class="empty">该类别暂无日志</div>'; return; }
     var sw = $('#autoScroll');
     var stick = !sw || sw.checked;
     if (stick && box.scrollHeight > box.clientHeight) {
@@ -1055,8 +1095,9 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     }
     var prevTop = box.scrollTop;
-    box.innerHTML = logLines.map(function (l, i) {
-      var cls = l.dir === 'request' ? 'req' : (l.dir === 'response' ? 'res' : 'rec');
+    box.innerHTML = list.map(function (l, i) {
+      var cls = l.dir === 'request' ? 'req'
+        : (l.dir === 'response' ? 'res' : (l.dir === 'bridge' ? 'brg' : 'rec'));
       return '<div class="logline ' + cls + '" data-i="' + i + '">'
         + '<span class="t">' + fmtTime(l.ts) + '</span>'
         + '<span class="d">' + esc(l.dir || '') + '</span>'
@@ -1066,11 +1107,11 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     }).join('');
     box.querySelectorAll('.logline').forEach(function (el) {
       el.onclick = function () {
-        var l = logLines[+el.getAttribute('data-i')];
+        var l = list[+el.getAttribute('data-i')];
         if (l) openLogSheet(l);
       };
     });
-    if (stick) box.scrollTop = box.scrollHeight;
+    if (stick || forceBottom) box.scrollTop = box.scrollHeight;
     else box.scrollTop = prevTop;
   }
   function openLogSheet(l) {
@@ -1347,15 +1388,17 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
 
   function renderMobileConsole() {
     $('#content').innerHTML = '<div class="m-page">'
-      + '<div class="m-card"><div style="display:flex;align-items:center;gap:8px;padding:10px 14px">'
+      + '<div class="m-card"><div class="m-logbar">'
+      + '<select id="logFilter" aria-label="日志类别" title="按日志类别筛选">' + logFilterOptions() + '</select>'
       + '<label class="switch"><input type="checkbox" id="autoScroll" checked> 自动滚动</label>'
-      + '<span class="muted" id="mLogCount" style="margin-left:auto;font-size:11px"></span>'
+      + '<span class="muted" id="mLogCount"></span>'
       + '<button class="btn sm" id="btnLogClear">清屏</button>'
       + '</div></div>'
       + '<div class="m-hint" style="padding:0 2px">点任意日志查看完整内容；日志框可上下滑动</div>'
       + '<div class="m-card console" id="consoleBox"></div>'
       + '</div>';
     $('#btnLogClear').onclick = function () { logLines = []; paintConsole(); };
+    bindLogFilter();
     paintConsole();
     if (!logLines.length) loadLogs();
   }

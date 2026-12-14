@@ -132,12 +132,15 @@ function makeLogs() {
     const ts = now - i * 15000 - ri(4000);
     const t = pick(TYPES);
     const ep = TYPE_META[t];
-    if (i % 3 === 0) {
+    if (i % 4 === 0) {
       out.push({ ts, dir: 'request', method: 'POST', path: ep, body: JSON.stringify(payloadFor(t)).slice(0, 220) });
-    } else if (i % 3 === 1) {
+    } else if (i % 4 === 1) {
       out.push({ ts, dir: 'response', method: '200', path: ep, body: '{"Result":0,"Msg":"ok","Content":{}}' });
-    } else {
+    } else if (i % 4 === 2) {
       out.push({ ts, dir: 'record', method: 'POST', path: t, body: JSON.stringify(payloadFor(t)).slice(0, 220) });
+    } else {
+      const from = 'Message' + randomUUID().replace(/-/g, '').slice(0, 12);
+      out.push({ ts, dir: 'bridge', method: 'WS', path: '/ws · reply', body: JSON.stringify({ phase: 'reply', sn: pick(SNS), from, detail: 'cmd=setDoorRet, consumed=true' }) });
     }
   }
   return out;
