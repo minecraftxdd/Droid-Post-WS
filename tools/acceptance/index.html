@@ -124,7 +124,7 @@ code{font-family:ui-monospace,Consolas,monospace;background:var(--code-bg);paddi
 
   <section class="card case" id="c4">
     <div class="case-head"><h2>④ HTTP → WS 桥接与断连清理</h2><span class="badge idle">未运行</span></div>
-    <p class="desc">模拟设备按真实固件行为回执：<code>cmd</code> 由下发指令派生为 <code>xxxRet</code>，并<b>原样带回 to_device 的 from</b>（整帧即回执），以此验证按 from 配对的桥接链路；已连接时 <code>/api/send/{sn}</code> 应返回 <code>code:0</code> 且 data 含 <code>xxxRet</code>，关闭 WS 后返回 <code>code:-2</code>。</p>
+    <p class="desc">模拟设备按真实固件行为回执：<code>cmd</code> 由下发指令派生为 <code>xxxRet</code>，并把 <code>to_device</code> 的 <code>from</code>（消息 ID）原样放进回执的 <code>to</code>（与 ws-proxy 一致），以此验证按 <code>to</code> 配对的桥接链路；已连接时 <code>/api/send/{sn}</code> 应返回 <code>code:0</code> 且 data 含 <code>xxxRet</code>，关闭 WS 后返回 <code>code:-2</code>。</p>
     <button class="btn run" data-case="4">运行本项</button>
     <div class="result"></div>
   </section>
@@ -306,16 +306,16 @@ code{font-family:ui-monospace,Consolas,monospace;background:var(--code-bg);paddi
         });
         if (m.cmd === 'declare_ack' && m.code === 0) { clearTimeout(timer); resolve(ws); }
         if (m.cmd === 'to_device') {
-          // 真实固件：cmd 派生为 xxxRet，原样带回 to_device 的 from，整帧即回执
+          // 真实固件（ws-proxy 协议）：cmd 派生为 xxxRet，把下发的 from 消息 ID 放进回执 to
           var sent = m.data || {};
           var base = String(sent.cmd || 'unknown');
           var retCmd = /Ret$/.test(base) ? base : base + 'Ret';
-          var reply = { cmd: retCmd, from: m.from, code: 0, echo: 'acceptance' };
+          var reply = { cmd: retCmd, to: m.from, code: 0, echo: 'acceptance' };
           Object.keys(sent).forEach(function (k) {
             if (k !== 'cmd' && !(k in reply)) reply[k] = sent[k];
           });
           ws.send(JSON.stringify(reply));
-          out('c4', '← to_device，已回 ' + retCmd + '（from=' + m.from + ' 原样带回）', 'dim');
+          out('c4', '← to_device，已回 ' + retCmd + '（to=' + m.from + ' 原样带回）', 'dim');
         }
       };
       ws.onerror = function () {

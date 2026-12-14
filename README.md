@@ -72,9 +72,9 @@
 | --- | --- |
 | `declare` | 以 `sn` 注册设备，返回 `declare_ack` |
 | `ping` | 刷新心跳，返回 `pong` |
-| 任意带 `from` 的回执帧 | **主关联**：按 `from` 精确唤醒挂起的 HTTP 桥接请求，设备返回的整帧 JSON 回显到网页；命中即消费该帧 |
-| `response` | 老协议：取 `data` 子对象作为回执（兼容模拟设备） |
-| 其他 | 未携带 `from` 时按设备 SN + cmd 精确后缀兜底关联；仍不命中且**该设备无挂起请求**时，才命中监听任务（`data.cmd`）按模板自动回复 |
+| 任意携带回执消息 ID 的帧 | **主关联**：按回执的 `to`（= 下发帧的 `from` 随机消息 ID）精确唤醒挂起的 HTTP 桥接请求，设备返回的整帧 JSON 回显到网页；命中即消费该帧。兼容旧模拟端把 ID 放在 `from` / `data.to` / `data.from` |
+| `response` | 老协议：未命中主关联时再按 `from` / `to` 兜底，取 `data` 子对象作为回执（兼容模拟设备） |
+| 其他 | 未携带消息 ID 时按设备 SN + cmd 精确后缀兜底关联；仍不命中且**该设备无挂起请求**时，才命中监听任务（`data.cmd`）按模板自动回复 |
 
 断连自动清理连接表；90 秒无心跳主动清除。
 
@@ -87,25 +87,25 @@
 ```json
 {
   "cmd": "to_device",
-  "from": "Message1",
+  "from": "Message3f9a2b1c8d07",
   "extra": "",
   "to": "<设备编号>",
   "data": { "cmd": "setDoor", "user_id": "xxxx", "value": "on" }
 }
 ```
 
-其中 `data` 就是网页「指令 JSON」输入框的内容，**服务端原样转发、不补任何业务字段**；字段名和取值要按固件要求填（例如 `value` 不要写成 `velue`）。网页桌面端 placeholder 与手机端默认值已给出上述示例。
+其中 `data` 就是网页「指令 JSON」输入框的内容，**服务端原样转发、不补任何业务字段**；字段名和取值要按固件要求填（例如 `value` 不要写成 `velue`）。网页桌面端 placeholder 与手机端默认值已给出上述示例。也兼容 ws-proxy 的 `{"cmd":"setDoor","data":{...}}` 写法——服务端会摊平成 `data: {"cmd":"setDoor", ...}` 后再下发。
 
-设备收到后**原样回传该 `from`**，例如发送 `{"cmd":"setDoor",...}` 后回 `{"cmd":"setDoorRet","from":"Message1",...}`。服务端按 `from` 精确配对挂起的 HTTP 请求并**立即完成响应**，把设备返回的完整 JSON 放在响应的 `data` 中，网页直接展示；**不要求回执的 cmd 是 `response`**，任意带正确 `from` 的帧都是回执。
+设备收到后把这个消息 ID **放进回执的 `to` 原样带回**（与 ws-proxy 的 `pendingMessages.has(message.to)` 一致），例如发送 `{"cmd":"setDoor",...}` 后回 `{"cmd":"setDoorRet","to":"Message3f9a2b1c8d07",...}`。服务端按 `to` 精确配对挂起的 HTTP 请求并**立即完成响应**，把设备返回的完整 JSON 放在响应的 `data` 中，网页直接展示；**不要求回执的 cmd 是 `response`**，任意携带正确消息 ID 的帧都是回执。
 
 关键约束（避免重复下发 / 重复响应）：
 
-- 整个链路只在下发时向设备发**一帧**；回执帧命中后立即被消费，不再进入 cmd 分发或监听任务自动回复。设备重复回执同一 `from` 时也会被吞掉，不会触发第二次自动回复。
+- 整个链路只在下发时向设备发**一帧**；回执帧命中后立即被消费，不再进入 cmd 分发或监听任务自动回复。设备重复回执同一消息 ID 时也会被吞掉，不会触发第二次自动回复。
 - 等待回执期间，禁止监听任务向该设备自动回复，否则设备会把 reply 当成新指令。
 - 同一设备的挂起请求各自独立保存（按 SN 的列表），不再单槽覆盖导致并发下发时旧请求必然超时。
-- `from` 兼容顶层与 `data.from`（对象或字符串化 JSON）。
+- 回执 ID 兼容顶层 `to`（主协议）与旧模拟端的 `from`，以及 `data.to` / `data.from`（对象或字符串化 JSON）。
 
-若固件未回传 `from`（或改写了它），退化为按设备 SN 与「下发 cmd + `Ret`/`Ack`/`Result`/`Response`/`Rsp`」精确后缀兜底关联，仍不会走到 30 秒超时。桥接全过程（`send` / `reply` / `reply-sn` / `duplicate` / `unknown-from` / `timeout`）以 `dir=bridge` 写入控制台日志并缓存最近 200 条，真机上可直接看出设备回传的 `from` 是否配对成功。
+若固件未回传消息 ID（或改写了它），退化为按设备 SN 与「下发 cmd + `Ret`/`Ack`/`Result`/`Response`/`Rsp`」精确后缀兜底关联，仍不会走到 30 秒超时。桥接全过程（`send` / `reply` / `reply-sn` / `duplicate` / `unknown-id` / `timeout`）以 `dir=bridge` 写入控制台日志并缓存最近 200 条，真机上可直接看出设备回传的消息 ID 是否配对成功。
 
 ### 2.5 管理接口
 

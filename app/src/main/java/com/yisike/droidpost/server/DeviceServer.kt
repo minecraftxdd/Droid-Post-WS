@@ -437,10 +437,9 @@ private fun Application.deviceModule(
                     val msg = runCatching { JSONObject(text) }.getOrNull() ?: continue
                     sn?.let { registry.touch(it) }
 
-                    // ① 主关联：下发帧里的 from 由服务端随机生成、设备回执原样带回，
-                    //    按 from 精确配对并立即完成挂起的 HTTP 响应。
-                    //    与 cmd 无关 —— 设备回 {"cmd":"setDoorRet","from":"<同一ID>",...}
-                    //    整帧就是回执；命中即吞掉，不再走 cmd 分发或监听任务自动回复。
+                    // ① 主关联（对齐 ws-proxy）：下发帧的 from 是服务端生成的随机消息 ID，
+                    //    设备回执时把它放进 to 原样带回；也兼容旧模拟端把 ID 放进 from。
+                    //    命中即完成挂起的 HTTP 响应并吞掉帧，不再走 cmd 分发或监听任务。
                     if (registry.resolveByFrom(msg)) continue
 
                     when (msg.optString("cmd")) {
@@ -455,10 +454,13 @@ private fun Application.deviceModule(
                             }
                         }
                         "ping" -> send(Frame.Text("""{"cmd":"pong"}"""))
-                        // 老协议兜底：response 帧未携带顶层 from 时按 from 再试一次
-                        "response" -> registry.onResponse(msg.optString("from"), msg.optJSONObject("data"))
+                        // 老协议兜底：response 帧未命中主关联时再按 from / to 试一次
+                        "response" -> registry.onResponse(
+                            msg.optString("from").ifBlank { msg.optString("to") },
+                            msg.optJSONObject("data")
+                        )
                         else -> {
-                            // ② 兜底：固件确实没回传 from 时，按设备 SN + cmd 相关性关联回执
+                            // ② 兜底：固件确实没回传消息 ID 时，按设备 SN + cmd 相关性关联回执
                             //    （如发出 setDoor → 收到 setDoorRet），整帧送回网页。
                             val handled = sn?.let { registry.completeByDevice(it, msg) } ?: false
                             // 等待回执期间一律不向设备自动回复：否则监听任务的 reply
