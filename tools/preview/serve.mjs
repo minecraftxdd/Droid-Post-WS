@@ -113,7 +113,10 @@ function payloadFor(type) {
 }
 
 function makeRecord(type, ts = Date.now()) {
-  return { sn: pick(SNS), ts, payload: JSON.stringify(payloadFor(type)) };
+  // 与真机固件一致：设备号在报文里带 sn，记录的设备号从报文派生
+  const sn = pick(SNS);
+  const payload = { sn, ...payloadFor(type) };
+  return { sn, ts, payload: JSON.stringify(payload) };
 }
 
 /** type -> 记录数组（按时间升序，页面会 reverse 成最新在前） */
@@ -357,7 +360,7 @@ setInterval(() => {
   const list = records.get(type);
   list.push(rec);
   if (list.length > 200) list.shift();
-  broadcast({ type: 'record', recordType: type, ts: rec.ts, payload: rec.payload });
+  broadcast({ type: 'record', recordType: type, sn: rec.sn, ts: rec.ts, payload: rec.payload });
   broadcast({ type: 'log', ts: rec.ts, dir: 'record', method: 'POST', path: TYPE_META[type], body: rec.payload });
   tick++;
 }, 9000);

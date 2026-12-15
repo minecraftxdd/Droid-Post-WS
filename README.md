@@ -264,6 +264,8 @@ curl -X POST http://<手机IP>:8080/api/templates \
   -d '{"endpoint":"/api/v1/record/face","body":"{\"Result\":1,\"Msg\":\"deny\",\"Content\":{}}"}'
 ```
 
+记录列表的「设备 SN」与实时事件里的 `sn` 取自上报报文中的 `sn`（如 `{"sn":"SCA312", ...}`），`iot_sn` 头只作兜底；记录详情头部只显示时间戳，不再输出空的 `sn` 字段。
+
 `tools/acceptance/` 下另有一个 PC 端批量验收台（Python 标准库代理 + 单页测试台），可一键跑完 15 个端点、模板热改、WS 桥接与心跳清扫，不依赖真机之外的任何库。
 
 ---

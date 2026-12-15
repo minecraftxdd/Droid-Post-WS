@@ -53,6 +53,22 @@ fun localIp(): String = try {
     "0.0.0.0"
 }
 
+/**
+ * 记录的设备号以上报报文里的 sn 为准：现场固件常不带 iot_sn 头，只在报文里带 sn。
+ * 报文没有时才回退到头部，两者都取不到就留空，不要把 "null" 字面量当设备号。
+ */
+fun deviceSnOf(payload: String, headerSn: String? = null): String {
+    val fromBody = try {
+        JSONObject(payload).optString("sn").trim()
+    } catch (e: Exception) {
+        ""
+    }
+    val fromHeader = headerSn?.trim().orEmpty()
+    return listOf(fromBody, fromHeader)
+        .firstOrNull { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+        ?: ""
+}
+
 /** 文档 13：sha1(sort(iot_sn, token, iot_timestamp, iot_nonce) 拼接) */
 fun verifySignature(sn: String?, ts: String?, nonce: String?, sig: String?, token: String): Boolean {
     val a = sn ?: return false

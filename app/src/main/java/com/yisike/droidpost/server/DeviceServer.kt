@@ -18,6 +18,7 @@ import com.yisike.droidpost.core.DeviceStore
 import com.yisike.droidpost.core.Events
 import com.yisike.droidpost.core.REPORT_ENDPOINTS
 import com.yisike.droidpost.core.SendResult
+import com.yisike.droidpost.core.deviceSnOf
 import com.yisike.droidpost.core.err
 import com.yisike.droidpost.core.localIp
 import com.yisike.droidpost.core.ok
@@ -503,13 +504,15 @@ private suspend fun handleReport(store: DeviceStore, path: String, type: String,
     } catch (e: Exception) {
         ""
     }
-    store.addRecord(type, sn, payload)
+    // 设备号取报文里的 sn，iot_sn 头只作兜底：固件上报常不带该头
+    val deviceSn = deviceSnOf(payload, sn)
+    store.addRecord(type, deviceSn, payload)
 
     // 等价 http-web 的 io.emit('newXxxRecord', record)：管理页实时追加
     Events.broadcast(JSONObject()
         .put("type", "record")
         .put("recordType", type)
-        .put("sn", sn ?: "")
+        .put("sn", deviceSn)
         .put("ts", System.currentTimeMillis())
         .put("payload", payload))
     logEvent("POST", path, "request", payload)

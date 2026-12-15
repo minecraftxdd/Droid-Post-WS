@@ -712,6 +712,17 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       .replace(/\\r/g, '\n')
       .replace(/\r/g, '');
   }
+  // 设备号只认上报内容里的 sn；旧记录/预览数据没有时退回记录自带的 sn
+  function recordSn(o) {
+    var fromBody = '';
+    try {
+      var p = JSON.parse(o.payload);
+      if (p && p.sn != null) fromBody = String(p.sn).trim();
+    } catch (e) {}
+    if (fromBody && fromBody !== 'null') return fromBody;
+    var fallback = o.sn == null ? '' : String(o.sn).trim();
+    return (fallback && fallback !== 'null') ? fallback : '';
+  }
   // 详情：payload 单独以文本呈现，不再被 JSON.stringify 二次转义成 \n / \"
   function formatDetail(row) {
     var raw = row.payload == null ? '' : String(row.payload);
@@ -719,7 +730,8 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     try { payloadText = JSON.stringify(JSON.parse(raw), null, 2); }
     catch (e) { payloadText = raw; }
     payloadText = unescapeText(payloadText);
-    var meta = { sn: row.sn || '', ts: row.ts, time: fmtTime(row.ts) };
+    // 设备号已在上报内容里，头部不再输出空的 sn 字段
+    var meta = { ts: row.ts, time: fmtTime(row.ts) };
     return JSON.stringify(meta, null, 2) + '\n\n── 上报内容 ──\n' + payloadText;
   }
   // 日志详情：控制台一行只显示摘要，点开看完整 body
@@ -1123,8 +1135,9 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + '<th style="width:130px">设备 SN</th><th>数据摘要</th><th style="width:118px">操作</th></tr></thead><tbody>';
     rows.forEach(function (o, i) {
       var summary = o.payload ? unescapeText(o.payload).replace(/\s+/g, ' ').slice(0, 160) : '';
+      var sn = recordSn(o);
       html += '<tr><td class="nowrap" data-label="时间">' + fmtTime(o.ts) + '</td>'
-        + '<td data-label="设备 SN">' + (o.sn ? '<code>' + esc(o.sn) + '</code>' : '<span class="muted">-</span>') + '</td>'
+        + '<td data-label="设备 SN">' + (sn ? '<code>' + esc(sn) + '</code>' : '<span class="muted">-</span>') + '</td>'
         + '<td class="mono ellipsis" data-label="数据摘要" title="' + esc(summary) + '">' + esc(summary) + '</td>'
         + '<td class="nowrap" data-label="操作"><button class="btn sm" data-act="detail" data-i="' + i + '">详情</button> '
         + '<button class="btn sm danger" data-act="del" data-ts="' + o.ts + '">删除</button></td></tr>';
@@ -1561,8 +1574,9 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
     box.className = 'm-card';
     box.innerHTML = rows.map(function (o, i) {
       var summary = o.payload ? unescapeText(o.payload).replace(/\s+/g, ' ').slice(0, 180) : '';
+      var sn = recordSn(o);
       return '<button class="m-rec" data-i="' + i + '">'
-        + '<span class="top"><span class="sn">' + (o.sn ? esc(o.sn) : '未知设备') + '</span>'
+        + '<span class="top"><span class="sn">' + (sn ? esc(sn) : '未知设备') + '</span>'
         + '<span class="time">' + fmtTime(o.ts) + '</span></span>'
         + '<span class="sum">' + esc(summary) + '</span></button>';
     }).join('');
