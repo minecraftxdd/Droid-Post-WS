@@ -331,3 +331,54 @@ curl -X POST http://<手机IP>:8080/api/templates \
 | 并行 | 补齐 `docs/reference/` 两份设备接口原文，定真实字段 |
 
 **本地构建**：工程刻意不带 `gradle-wrapper.jar`，用 Android Studio 打开会自动补 wrapper。本地需 **JDK 17**（本机 JDK 25 与 Gradle 8.7 不兼容）；云端构建已绕开该问题，推荐直接用 GitHub Actions 出包。
+
+---
+
+## 八、使用的项目与参考链接
+
+本项目为独立实现（Kotlin + Ktor），协议与界面参考了若干现有项目，底层依赖与工具来自开源生态。下面列出用到的项目及官方网址，便于溯源与查证。
+
+### 8.1 本项目与参考项目
+
+| 项目 | 类型 | 网址 | 在本项目中的作用 |
+| --- | --- | --- | --- |
+| Droid-Post（本项目） | 自有仓库 | <https://github.com/minecraftxdd/Droid-Post-WS> | 源码、README、云打包产物 |
+| http-web | 参考原型（Gitee） | <https://gitee.com/xiangdada/http-web> | HTTP 侧参照：15 个 `/api/v1/*` 上报端点、响应模板、签名校验、记录管理、Web 管理界面（原项目为 Node + Express + Socket.IO） |
+| ws-proxy | 参考原型（Gitee） | <https://gitee.com/xiangdada/ws-proxy> | WS 侧参照：`declare` / `ping` / `to_device`、回执按 `to` 配对、监听任务、超时策略（原项目为 Node + ws） |
+
+### 8.2 开源依赖与构建工具
+
+| 项目 | 版本 | 官方网址 | 用途 |
+| --- | --- | --- | --- |
+| Kotlin | 2.1.0 | <https://kotlinlang.org/> | App 主要开发语言 |
+| Ktor | 3.1.3 | <https://ktor.io/> | HTTP + WebSocket 服务端（CIO 引擎、WebSockets 插件） |
+| kotlinx.coroutines | 1.10.1 | <https://github.com/Kotlin/kotlinx.coroutines> | 协程：心跳清扫、HTTP→WS 桥接挂起 |
+| Android Gradle Plugin（AGP） | 8.6.1 | <https://developer.android.com/studio/build> | Android 构建插件 |
+| Gradle | 8.7 | <https://gradle.org/> | 构建工具 |
+| JDK（Eclipse Temurin） | 17 | <https://adoptium.net/> | 编译与运行环境（本地与 CI） |
+| Android SDK | 35 | <https://developer.android.com/sdk> | `compileSdk 35` / `minSdk 26` / `targetSdk 30` |
+| WeUI | 2.6.26（MIT） | <https://github.com/Tencent/weui> | 手机端 UI 设计规范，官方 token 内联到单页 HTML（不引 CDN） |
+
+### 8.3 辅助工具（随仓库携带，非 App 运行时依赖）
+
+| 工具 | 官方网址 | 用途 |
+| --- | --- | --- |
+| GitHub Actions | <https://github.com/features/actions> | 云打包（`.github/workflows/android-build.yml`） |
+| actions/checkout | <https://github.com/actions/checkout> | 检出代码（`fetch-depth: 0` 供版本号按提交数派生） |
+| actions/setup-java | <https://github.com/actions/setup-java> | 安装 JDK 17 |
+| actions/cache | <https://github.com/actions/cache> | 缓存 `debug.keystore`，保证多批 APK 签名一致 |
+| gradle/actions/setup-gradle | <https://github.com/gradle/actions> | 安装 Gradle 8.7 |
+| actions/upload-artifact | <https://github.com/actions/upload-artifact> | 上传 APK 产物 |
+| softprops/action-gh-release | <https://github.com/softprops/action-gh-release> | 打 `v*` tag 时创建 Release 并附加 APK |
+| Python + Pillow | <https://python-pillow.org/> | `tools/generate_icons.py` 生成图标资源（纯绘制、可复现） |
+| Node.js | <https://nodejs.org/> | `tools/preview/serve.mjs` 本地手机预览台 |
+
+### 8.4 原协议文档（备查）
+
+| 文档 | 网址 |
+| --- | --- |
+| 设备接口（API）对接指南 | <https://docs.qq.com/doc/DSXRtcWNSUXhQaXZE> |
+| HTTP 设备接口 | <https://www.showdoc.cc/286732791253185?page_id=1858556223116740> |
+| WebSocket 设备接口 | <https://www.showdoc.cc/286682190140856?page_id=1858753401021513> |
+
+> 说明：`http-web` / `ws-proxy` 仅作协议与界面参照，本项目用 Kotlin + Ktor 独立实现，未引入其 Node 运行时代码；所有前端资源随 APK 内嵌，离线与热点环境均不依赖外网或 CDN。
