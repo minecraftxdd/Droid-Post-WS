@@ -1436,9 +1436,14 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
       + (c == null ? 0 : c) + '</span>'
       + ICON.chev + '</button>';
   }
+  // 事件委托：#content 会被整块重绘（如「我的」里切换主题），逐元素绑定会丢失
   function wireMNav() {
-    $$('.m-row[data-nav]').forEach(function (b) {
-      b.onclick = function () { go(b.getAttribute('data-nav')); };
+    var box = $('#content');
+    if (!box || box.dataset.navWired) return;
+    box.dataset.navWired = '1';
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('.m-row[data-nav]') : null;
+      if (b && box.contains(b)) go(b.getAttribute('data-nav'));
     });
   }
   function paintMobileHealth() {
