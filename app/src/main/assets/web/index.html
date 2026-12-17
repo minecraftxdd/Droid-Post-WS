@@ -149,6 +149,30 @@ textarea{width:100%;resize:vertical;line-height:1.5;font-size:12px}
 .tpl-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
 .tbl-wrap{padding:0;overflow-x:auto}
 .tpl-editor textarea{margin-top:4px}
+/* m-* 组件基础样式：关于页在桌面宽屏也复用 renderMobileAbout() 的标记，
+   不能只放在 max-width:880px 内——否则桌面端 svg 没有尺寸约束会被撑到默认大小、
+   m-row 也失去 flex 排版。这里给全局基准，手机端媒体查询会在后面按 WeUI 规范覆盖。 */
+.m-page{display:flex;flex-direction:column;gap:10px;max-width:720px;margin:0 auto;width:100%}
+.m-card{background:var(--bg-card);border:1px solid var(--border-color);border-radius:var(--radius-md);overflow:hidden}
+.m-card.pad{padding:14px}
+.m-group-t{padding:4px 2px 0;font-size:11px;letter-spacing:.7px;color:var(--text-muted);font-weight:600}
+.m-hint{font-size:11px;color:var(--text-muted);padding:0 4px}
+.m-row{display:flex;align-items:center;gap:11px;width:100%;padding:12px 14px;border:0;
+  border-bottom:1px solid var(--border-light);background:none;color:var(--text-primary);
+  font:inherit;text-align:left;cursor:pointer}
+.m-row:last-child{border-bottom:0}
+.m-row.m-link{text-decoration:none;color:var(--text-primary)}
+.m-row.m-link .t{color:var(--accent)}
+.m-row .body{flex:1;min-width:0;display:block}
+.m-row .t{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:500}
+.m-row .s{display:block;margin-top:2px;font-size:11px;color:var(--text-muted);
+  font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-row .chev{width:15px;height:15px;flex:none;fill:none;stroke:var(--text-muted);stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round;transition:var(--transition)}
+.m-row .ico{width:32px;height:32px;flex:none;border-radius:9px;display:grid;place-items:center;
+  background:var(--bg-elevated);color:var(--accent)}
+.m-row .ico svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round}
 /* 移动端底部 tab / 小程序风格组件：桌面端整体隐藏 */
 .tabbar{display:none}
 #backBtn{display:none}
